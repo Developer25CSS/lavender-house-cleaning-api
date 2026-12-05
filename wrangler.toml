@@ -3,6 +3,10 @@ main = "src/index.js"
 compatibility_date = "2026-08-27"
 compatibility_flags = ["nodejs_compat"]
 
+# Serve the API on the site's own domain so login cookies are first-party
+# (Safari/iPhone block cookies from a different domain like workers.dev).
+routes = [{ pattern = "api.lavenderhousecleaning.company", custom_domain = true }]
+
 [[d1_databases]]
 binding = "DB"
 database_name = "lavender-house-cleaning-db"
