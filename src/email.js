@@ -18,6 +18,8 @@ function cfg(env) {
   return {
     from: env.HIRING_FROM || "Lavender House Hiring <newhire@lavenderhousecleaning.company>",
     inbox: env.HIRING_INBOX || "newhire@lavenderhousecleaning.company",
+    bookingFrom: env.BOOKINGS_FROM || "Lavender House Cleaning <info@lavenderhousecleaning.company>",
+    bookingInbox: env.BOOKINGS_INBOX || "info@lavenderhousecleaning.company",
     site: (env.SITE_URL || "https://www.lavenderhousecleaning.company").replace(/\/$/, ""),
   };
 }
@@ -37,7 +39,7 @@ function trackLabel(payTrack) {
 }
 
 // Simple, mobile-friendly HTML wrapper that renders well in Gmail/Outlook/iOS Mail.
-function layout(title, bodyHtml) {
+function layout(title, bodyHtml, footer = "You're receiving this because you applied for a cleaner position.", signoff = "The Lavender House Hiring Team") {
   return `<!DOCTYPE html><html><body style="margin:0;background:#f6f2fa;font-family:Arial,Helvetica,sans-serif;color:#2b2233;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f6f2fa;padding:24px 12px;"><tr><td align="center">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:14px;overflow:hidden;">
@@ -46,9 +48,9 @@ function layout(title, bodyHtml) {
 <h1 style="font-size:22px;margin:0 0 16px;color:#4a2a66;">${title}</h1>
 ${bodyHtml}
 <p style="margin:24px 0 0;">Questions? Reply to this email or call/text <a href="${PHONE_TEL}" style="color:${BRAND};font-weight:bold;">${PHONE_DISPLAY}</a>.</p>
-<p style="margin:16px 0 0;">&mdash; The Lavender House Hiring Team</p>
+<p style="margin:16px 0 0;">&mdash; ${signoff}</p>
 </td></tr>
-<tr><td style="padding:14px 24px;background:#faf7fd;font-size:12px;color:#6b5c78;">Lavender House Cleaning Inc &middot; You're receiving this because you applied for a cleaner position.</td></tr>
+<tr><td style="padding:14px 24px;background:#faf7fd;font-size:12px;color:#6b5c78;">Lavender House Cleaning Inc &middot; ${footer}</td></tr>
 </table></td></tr></table></body></html>`;
 }
 
@@ -56,7 +58,7 @@ function button(href, label) {
   return `<p style="margin:20px 0;"><a href="${esc(href)}" style="display:inline-block;background:${BRAND};color:#fff;text-decoration:none;font-weight:bold;padding:14px 22px;border-radius:10px;">${esc(label)}</a></p>`;
 }
 
-export async function sendEmail(env, { to, subject, html, text, replyTo }) {
+export async function sendEmail(env, { to, subject, html, text, replyTo, from }) {
   const c = cfg(env);
   if (!env.RESEND_API_KEY) {
     console.log(`[email skipped: RESEND_API_KEY not set] to=${to} subject=${subject}`);
@@ -66,7 +68,7 @@ export async function sendEmail(env, { to, subject, html, text, replyTo }) {
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from: c.from, to: [to], subject, html, text, reply_to: replyTo || c.inbox }),
+      body: JSON.stringify({ from: from || c.from, to: [to], subject, html, text, reply_to: replyTo || c.inbox }),
     });
     if (!res.ok) {
       console.error(`[email failed] ${res.status} ${await res.text()}`);
@@ -166,5 +168,35 @@ export function notSelected(env, a) {
     subject: "Your Lavender House application",
     html: layout("Thank you for applying", body),
     text: `Hi ${firstName(a.name)}, thank you for applying to Lavender House. After careful review we've decided not to move forward at this time. We'll keep your information on file. We wish you all the best.`,
+  };
+}
+
+// ---------- Customer bookings ----------
+
+export function bookingReceived(env, b) {
+  const c = cfg(env);
+  const rows = [["Service", b.service], ["Home size", b.homeSize], ["Area", b.area], ["Add-ons", b.addons || "None"]];
+  const body = `<p>Hi ${esc(firstName(b.name))},</p>
+<p>Thank you for choosing Lavender House! We've received your cleaning request.</p>
+<table cellpadding="6" style="border-collapse:collapse;font-size:15px;margin:8px 0 12px;">${rows.map(([k, v]) => `<tr><td><strong>${k}</strong></td><td>${esc(v)}</td></tr>`).join("")}</table>
+<p><strong>What happens next:</strong> we'll call or text you at ${esc(b.phone)} to confirm your date, time and flat-rate price. Nothing is charged until you confirm.</p>`;
+  return {
+    to: b.email, from: c.bookingFrom, replyTo: c.bookingInbox,
+    subject: "We received your cleaning request — Lavender House",
+    html: layout("Request received", body, "You're receiving this because you requested a cleaning.", "The Lavender House Team"),
+    text: `Hi ${firstName(b.name)}, thank you for choosing Lavender House! We received your request (${b.service}, ${b.homeSize}, ${b.area}). We'll call or text you at ${b.phone} to confirm your date, time and price. Questions: ${PHONE_DISPLAY}.`,
+  };
+}
+
+export function newBookingAlert(env, b) {
+  const c = cfg(env);
+  const rows = [["Name", b.name], ["Phone", b.phone], ["Email", b.email], ["Service", b.service], ["Home size", b.homeSize], ["Area", b.area], ["Add-ons", b.addons || "None"], ["Notes", b.notes || "None"]];
+  const body = `<table cellpadding="6" style="border-collapse:collapse;font-size:15px;">${rows.map(([k, v]) => `<tr><td valign="top"><strong>${k}</strong></td><td>${esc(v).replace(/\n/g, "<br>")}</td></tr>`).join("")}</table>
+${button(`${c.site}/staff/dashboard.html`, "Open Staff Dashboard")}`;
+  return {
+    to: c.bookingInbox, from: c.bookingFrom, replyTo: b.email,
+    subject: `New booking request: ${b.name} — ${b.service} (${b.area})`,
+    html: layout("New cleaning request", body, "Booking alert from your website.", "Your website"),
+    text: rows.map(([k, v]) => `${k}: ${v}`).join("\n"),
   };
 }

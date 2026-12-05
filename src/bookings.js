@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { getCookie } from "hono/cookie";
 import { jwtVerify } from "jose";
 import { getPrisma } from "./prisma.js";
+import { sendEmail, sendLater, bookingReceived, newBookingAlert } from "./email.js";
 import { requireAuth, requireRole, requireActiveStaff, secretKey } from "./middleware.js";
 
 const app = new Hono();
@@ -60,6 +61,11 @@ app.post("/", optionalAuth, async (c) => {
       preferredCleanerId: validPreferredCleanerId,
     },
   });
+
+  sendLater(c, Promise.all([
+    sendEmail(c.env, bookingReceived(c.env, booking)),
+    sendEmail(c.env, newBookingAlert(c.env, booking)),
+  ]));
 
   return c.json(booking, 201);
 });
