@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { getPrisma } from "./prisma.js";
+import { sendEmail, sendLater, applicationReceived, newApplicationAlert } from "./email.js";
 
 const app = new Hono();
 
@@ -62,7 +63,7 @@ app.post("/apply", rateLimit, async (c) => {
   const quizScore = correct;
   const quizPassed = correct / questions.length >= PASS_THRESHOLD;
 
-  await prisma.applicant.create({
+  const created = await prisma.applicant.create({
     data: {
       name,
       email: email.toLowerCase(),
@@ -73,6 +74,13 @@ app.post("/apply", rateLimit, async (c) => {
       quizPassed,
     },
   });
+
+  // Confirmation to the applicant + alert to the hiring inbox, sent in the
+  // background so a slow or unconfigured email provider never blocks applying.
+  sendLater(c, Promise.all([
+    sendEmail(c.env, applicationReceived(c.env, created)),
+    sendEmail(c.env, newApplicationAlert(c.env, created)),
+  ]));
 
   // Only pass/fail goes back to the client — returning the score turns this
   // into an oracle an applicant could use to extract the answer key by

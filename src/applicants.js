@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { getPrisma } from "./prisma.js";
 import { requireAuth, requireRole, requireActiveStaff } from "./middleware.js";
 import { signInviteToken } from "./auth.js";
+import { sendEmail, sendLater, welcomeNewHire, notSelected } from "./email.js";
 
 const app = new Hono();
 
@@ -32,6 +33,7 @@ app.patch("/:id", async (c) => {
 
   if (status === "REJECTED") {
     const updated = await prisma.applicant.update({ where: { id: applicant.id }, data: { status } });
+    sendLater(c, sendEmail(c.env, notSelected(c.env, updated)));
     return c.json({ ...updated, answers: JSON.parse(updated.answers) });
   }
 
@@ -57,9 +59,15 @@ app.patch("/:id", async (c) => {
 
   const updated = await prisma.applicant.update({ where: { id: applicant.id }, data: { status } });
 
+  const inviteToken = await signInviteToken(c.env, user.id);
+  // Await this one so the dashboard can tell staff whether the welcome email
+  // actually went out (and fall back to sharing the link by hand if not).
+  const email = await sendEmail(c.env, welcomeNewHire(c.env, updated, inviteToken));
+
   return c.json({
     applicant: { ...updated, answers: JSON.parse(updated.answers) },
-    inviteToken: await signInviteToken(c.env, user.id),
+    inviteToken,
+    welcomeEmailSent: email.sent,
   });
 });
 
