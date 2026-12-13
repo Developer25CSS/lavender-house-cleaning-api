@@ -30,6 +30,14 @@ export function esc(s) {
   ));
 }
 
+export function fitLabel(status) {
+  return { TOP: "Top match", REVIEW: "Review", NOT_MOVING_FORWARD: "Keep on file" }[status] || "Not scored";
+}
+
+export function insuranceLabel(v) {
+  return { HAVE: "Has own liability insurance", WILL_GET: "Will get it before the first job" }[v] || "Not asked";
+}
+
 function firstName(name) {
   return String(name || "").trim().split(/\s+/)[0] || "there";
 }
@@ -94,7 +102,7 @@ export function applicationReceived(env, a) {
   const name = esc(firstName(a.name));
   const subject = a.quizPassed
     ? "Application received — next steps with Lavender House Cleaning"
-    : "We received your Lavender House Cleaning application";
+    : "Thank you for applying to Lavender House Cleaning";
   const body = a.quizPassed
     ? `<p>Hi ${name},</p>
 <p>Thank you for applying to clean with Lavender House Cleaning! You <strong>passed</strong> our cleaning knowledge quiz.</p>
@@ -107,31 +115,33 @@ export function applicationReceived(env, a) {
 <p><strong>Pay track you chose:</strong> ${esc(trackLabel(a.payTrack))}</p>
 <p>Please watch for a call or text from <strong>${PHONE_DISPLAY}</strong> and check your spam folder for emails from newhire@lavenderhousecleaning.company.</p>`
     : `<p>Hi ${name},</p>
-<p>Thank you for your interest in cleaning with Lavender House Cleaning. We've received your application.</p>
-<p>Your quiz score didn't meet our requirement this time, so we can't move your application forward right now. Our standards are high because our clients trust us with their homes.</p>
-<p>We appreciate the time you took, and we wish you the very best.</p>`;
+<p>Thank you for your interest in cleaning with Lavender House Cleaning. We've received your application and saved it with us.</p>
+<p>We'll reach out if an opening comes up that fits your answers. We appreciate the time you took, and we wish you every success.</p>`;
   const text = a.quizPassed
     ? `Hi ${firstName(a.name)}, thank you for applying to Lavender House Cleaning! You passed our quiz. Next: we review your application (1-2 business days), then call or text you from ${PHONE_DISPLAY} to set up a short phone interview. Pay track: ${trackLabel(a.payTrack)}.`
-    : `Hi ${firstName(a.name)}, thank you for applying to Lavender House Cleaning. Your quiz score didn't meet our requirement this time, so we can't move forward right now. We appreciate your time.`;
+    : `Hi ${firstName(a.name)}, thank you for applying to Lavender House Cleaning. We've saved your application and will reach out if an opening comes up that fits your answers. We appreciate your time and wish you every success.`;
   return { to: a.email, subject, html: layout(a.quizPassed ? "You passed — here's what's next" : "Thank you for applying", body), text };
 }
 
 export function newApplicationAlert(env, a) {
   const c = cfg(env);
-  const subject = `New applicant: ${a.name} — quiz ${a.quizPassed ? "PASSED" : "failed"}`;
+  const subject = `New applicant: ${a.name} — quiz ${a.quizPassed ? "passed" : "not passed"}${a.fitStatus ? " — " + fitLabel(a.fitStatus) : ""}`;
   const body = `<table cellpadding="6" style="border-collapse:collapse;font-size:15px;">
 <tr><td><strong>Name</strong></td><td>${esc(a.name)}</td></tr>
 <tr><td><strong>Email</strong></td><td>${esc(a.email)}</td></tr>
 <tr><td><strong>Phone</strong></td><td><a href="tel:${esc(String(a.phone).replace(/[^\d+]/g, ""))}">${esc(a.phone)}</a></td></tr>
 <tr><td><strong>Pay track</strong></td><td>${esc(trackLabel(a.payTrack))}</td></tr>
-<tr><td><strong>Quiz</strong></td><td>${a.quizPassed ? "Passed" : "Did not pass"} (${a.quizScore}/30)</td></tr>
+<tr><td><strong>Quiz</strong></td><td>${a.quizPassed ? "Passed" : "Not passed"} (${a.quizScore}/30)</td></tr>
+<tr><td><strong>Fit</strong></td><td>${a.fitScore == null ? "n/a" : esc(a.fitScore) + "/100 (" + esc(fitLabel(a.fitStatus)) + ")"}</td></tr>
+<tr><td><strong>Insurance</strong></td><td>${esc(insuranceLabel(a.insurance))}</td></tr>
+<tr><td><strong>Source</strong></td><td>${esc(a.source || "direct")}</td></tr>
 </table>
 ${button(`${c.site}/staff/dashboard.html`, "Open Staff Dashboard")}`;
   return {
     to: c.inbox,
     subject,
     html: layout("New cleaner application", body),
-    text: `New applicant: ${a.name}, ${a.email}, ${a.phone}, ${trackLabel(a.payTrack)}, quiz ${a.quizPassed ? "passed" : "failed"} (${a.quizScore}/30). Dashboard: ${c.site}/staff/dashboard.html`,
+    text: `New applicant: ${a.name}, ${a.email}, ${a.phone}, ${trackLabel(a.payTrack)}, quiz ${a.quizPassed ? "passed" : "not passed"} (${a.quizScore}/30), fit ${a.fitScore == null ? "n/a" : a.fitScore + "/100"}. Dashboard: ${c.site}/staff/dashboard.html`,
     replyTo: a.email,
   };
 }
@@ -148,6 +158,7 @@ ${button(link, "Set Up My Account")}
 <li>Pay track: ${esc(trackLabel(a.payTrack))}, paid every Friday.</li>
 <li>Watch for a call or text from ${PHONE_DISPLAY} to schedule your orientation and first cleaning.</li>
 <li>Have your ID and the details you'll need for your 1099 paperwork ready.</li>
+<li>Send us your liability insurance certificate naming Lavender House Cleaning as additional insured. If you're still arranging it, we'll walk you through it before your first job.</li>
 </ul>
 <p style="font-size:13px;color:#6b5c78;">If the button doesn't work, copy this link into your browser:<br>${esc(link)}</p>`;
   return {
@@ -160,14 +171,14 @@ ${button(link, "Set Up My Account")}
 
 export function notSelected(env, a) {
   const body = `<p>Hi ${esc(firstName(a.name))},</p>
-<p>Thank you for applying to clean with Lavender House Cleaning and for the time you put into our application.</p>
-<p>After careful review, we've decided not to move forward with your application at this time. We'll keep your information on file and may reach out if a better match opens up in your area.</p>
-<p>We wish you all the best.</p>`;
+<p>Thank you for taking the time to apply to clean with Lavender House Cleaning and for sharing your experience with us.</p>
+<p>For this opening, we have decided to move forward with other applicants. We'd be glad to keep your application on file and reach out when a role opens up that suits you.</p>
+<p>We wish you every success.</p>`;
   return {
     to: a.email,
     subject: "Your Lavender House Cleaning application",
     html: layout("Thank you for applying", body),
-    text: `Hi ${firstName(a.name)}, thank you for applying to Lavender House Cleaning. After careful review we've decided not to move forward at this time. We'll keep your information on file. We wish you all the best.`,
+    text: `Hi ${firstName(a.name)}, thank you for applying to Lavender House Cleaning. For this opening we have decided to move forward with other applicants. We'd be glad to keep your application on file and reach out when a role opens up that suits you. We wish you every success.`,
   };
 }
 

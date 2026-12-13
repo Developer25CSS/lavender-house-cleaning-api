@@ -49,7 +49,7 @@ const SCENARIO = [
   ["You accidentally break a small decorative item while dusting. What's next?", ["Hide it and hope it isn't noticed", "Report it to the client/office right away", "Throw the pieces away quietly", "Blame it on being already broken"], 1],
   ["A bedroom has an overflowing laundry basket blocking part of the floor. What's appropriate?", ["Go through the laundry to sort it", "Clean around it — don't go through a client's personal laundry — and note it if needed", "Skip the whole room", "Move it outside the home"], 1],
   ["You're running behind schedule and another client is expecting you soon. What should you do?", ["Rush and skip checklist items to catch up", "Contact the office to communicate the delay rather than cutting corners", "Just show up late with no notice", "Cancel the next job without telling anyone"], 1],
-  ["A client asks you to do something outside your assigned service (e.g. washing dishes that weren't booked). What's correct?", ["Just do it for free to keep them happy", "Politely explain the scope and offer to relay it to the office for an add-on", "Refuse rudely and leave", "Do it but complain to the client about it"], 1],
+  ["A client asks you to do something outside your assigned service (e.g. washing dishes that weren't booked). What's correct?", ["Just do the extra work unpaid to keep them happy", "Politely explain the scope and offer to relay it to the office for an add-on", "Refuse rudely and leave", "Do it but complain to the client about it"], 1],
 ];
 
 // Every question above was written with its correct answer at index 1 —
