@@ -62,6 +62,26 @@ model Applicant {
   quizPassed Boolean
   status     String   @default("PENDING") // PENDING | HIRED | REJECTED
   createdAt  DateTime @default(now())
+
+  // Hiring questionnaire (migrations/0002_applicant_fit.sql). Null for applicants who applied before it existed.
+  workAreas         String? // JSON array of towns
+  workAreaOther     String?
+  availDays         String? // JSON array: MON..SUN
+  availTimes        String? // JSON array: MORNING | AFTERNOON | EVENING
+  schedule          String? // FULL_TIME | PART_TIME
+  weekends          String? // YES | SOMETIMES | WEEKDAYS
+  transport         String? // YES | BEFORE_START
+  startTiming       String? // IMMEDIATELY | WITHIN_WEEK | WITHIN_TWO_WEEKS | LATER
+  experience        String? // optional, short free text
+  pets              String? // YES | SOME | PREFER_NONE
+  ack1099           Boolean?
+  backgroundConsent Boolean?
+  contactConsent    Boolean?
+  insurance         String? // HAVE | WILL_GET
+  source            String? // the ?src= tag on the ad link
+  fitScore          Int? // 0-100
+  fitStatus         String? // TOP | REVIEW | NOT_MOVING_FORWARD
+  fitDetail         String? // JSON points breakdown
 }
 
 model QuizQuestion {

@@ -7,12 +7,26 @@ import { sendEmail, sendLater, welcomeNewHire, notSelected } from "./email.js";
 
 const app = new Hono();
 
+function parseList(text) {
+  try { const v = JSON.parse(text); return Array.isArray(v) ? v : []; } catch { return []; }
+}
+
+// The questionnaire stores lists as JSON text; the dashboard gets real arrays.
+function parsedProfile(a) {
+  return {
+    workAreas: a.workAreas ? parseList(a.workAreas) : null,
+    availDays: a.availDays ? parseList(a.availDays) : null,
+    availTimes: a.availTimes ? parseList(a.availTimes) : null,
+    fitDetail: a.fitDetail ? (() => { try { return JSON.parse(a.fitDetail); } catch { return null; } })() : null,
+  };
+}
+
 app.use("*", requireAuth, requireRole("STAFF", "ADMIN"), requireActiveStaff);
 
 app.get("/", async (c) => {
   const prisma = getPrisma(c.env);
   const applicants = await prisma.applicant.findMany({ orderBy: { createdAt: "desc" } });
-  return c.json(applicants.map((a) => ({ ...a, answers: JSON.parse(a.answers) })));
+  return c.json(applicants.map((a) => ({ ...a, answers: JSON.parse(a.answers), ...parsedProfile(a) })));
 });
 
 app.patch("/:id", async (c) => {
