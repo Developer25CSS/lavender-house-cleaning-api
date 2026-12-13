@@ -3,14 +3,14 @@ import { getCookie } from "hono/cookie";
 import { jwtVerify } from "jose";
 import { getPrisma } from "./prisma.js";
 import { sendEmail, sendLater, bookingReceived, newBookingAlert } from "./email.js";
-import { requireAuth, requireRole, requireActiveStaff, secretKey } from "./middleware.js";
+import { requireAuth, requireRole, requireActiveStaff, secretKey, getToken } from "./middleware.js";
 
 const app = new Hono();
 
 // Guest bookings are allowed, but if a valid session cookie is present we
 // still want to know who's booking (to link the booking to their account).
 async function optionalAuth(c, next) {
-  const token = getCookie(c, "token");
+  const token = getToken(c);
   if (token) {
     try {
       const { payload } = await jwtVerify(token, secretKey(c.env));

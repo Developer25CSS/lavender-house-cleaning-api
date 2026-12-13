@@ -6,8 +6,16 @@ export function secretKey(env) {
   return new TextEncoder().encode(env.JWT_SECRET);
 }
 
+// Website sends the session in an HTTP-only cookie; the mobile app sends
+// "Authorization: Bearer <token>". Either is accepted.
+export function getToken(c) {
+  const auth = c.req.header("Authorization") || "";
+  if (auth.startsWith("Bearer ")) return auth.slice(7).trim();
+  return getCookie(c, "token");
+}
+
 export async function requireAuth(c, next) {
-  const token = getCookie(c, "token");
+  const token = getToken(c);
   if (!token) return c.json({ error: "Not logged in" }, 401);
   try {
     const { payload } = await jwtVerify(token, secretKey(c.env));

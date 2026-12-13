@@ -17,6 +17,12 @@ function cookieOpts() {
   };
 }
 
+// The mobile app can't use the HTTP-only cookie, so when it identifies itself
+// with "X-Client: app" the session token is also returned in the JSON body.
+function withAppToken(c, body, token) {
+  return c.req.header("X-Client") === "app" ? { ...body, token } : body;
+}
+
 async function signToken(env, user) {
   return new SignJWT({ id: user.id, email: user.email, name: user.name, role: user.role })
     .setProtectedHeader({ alg: "HS256" })
@@ -53,8 +59,9 @@ app.post("/signup", async (c) => {
     data: { email: email.toLowerCase(), passwordHash, name, phone },
   });
 
-  setCookie(c, "token", await signToken(c.env, user), cookieOpts());
-  return c.json({ id: user.id, email: user.email, name: user.name, role: user.role }, 201);
+  const token = await signToken(c.env, user);
+  setCookie(c, "token", token, cookieOpts());
+  return c.json(withAppToken(c, { id: user.id, email: user.email, name: user.name, role: user.role }, token), 201);
 });
 
 app.post("/login", async (c) => {
@@ -67,8 +74,9 @@ app.post("/login", async (c) => {
     return c.json({ error: "Invalid email or password" }, 401);
   }
 
-  setCookie(c, "token", await signToken(c.env, user), cookieOpts());
-  return c.json({ id: user.id, email: user.email, name: user.name, role: user.role });
+  const token = await signToken(c.env, user);
+  setCookie(c, "token", token, cookieOpts());
+  return c.json(withAppToken(c, { id: user.id, email: user.email, name: user.name, role: user.role }, token));
 });
 
 app.post("/logout", (c) => {
@@ -106,8 +114,9 @@ app.post("/set-password", async (c) => {
   const passwordHash = await bcrypt.hash(password, 10);
   const updated = await prisma.user.update({ where: { id: user.id }, data: { passwordHash } });
 
-  setCookie(c, "token", await signToken(c.env, updated), cookieOpts());
-  return c.json({ id: updated.id, email: updated.email, name: updated.name, role: updated.role });
+  const session = await signToken(c.env, updated);
+  setCookie(c, "token", session, cookieOpts());
+  return c.json(withAppToken(c, { id: updated.id, email: updated.email, name: updated.name, role: updated.role }, session));
 });
 
 export default app;
