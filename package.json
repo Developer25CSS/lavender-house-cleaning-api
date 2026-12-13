@@ -11,7 +11,10 @@
     "db:migrate:remote": "wrangler d1 execute lavender-house-cleaning-db --remote --file=prisma/migrations.sql",
     "seed:staff:local": "wrangler d1 execute lavender-house-cleaning-db --local --file=prisma/seed-staff.sql",
     "seed:quiz:local": "node prisma/seed-quiz.js --local",
-    "seed:quiz:remote": "node prisma/seed-quiz.js --remote"
+    "seed:quiz:remote": "node prisma/seed-quiz.js --remote",
+    "db:migrate:leads:local": "wrangler d1 execute lavender-house-cleaning-db --local --file=migrations/0001_create_leads.sql",
+    "db:migrate:leads:remote": "wrangler d1 execute lavender-house-cleaning-db --remote --file=migrations/0001_create_leads.sql",
+    "test": "node --test test/leads.test.mjs"
   },
   "dependencies": {
     "@prisma/adapter-d1": "^6.19.3",
