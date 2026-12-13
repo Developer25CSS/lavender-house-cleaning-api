@@ -14,7 +14,7 @@ database_id = "5abe58c4-881b-428a-9fdf-ef6766aa0e8d"
 
 [vars]
 CORS_ORIGIN = "https://www.lavenderhousecleaning.company,https://lavenderhousecleaning.company,https://lavender-house-cleaning.pages.dev"
-HIRING_FROM = "Lavender House Hiring <newhire@lavenderhousecleaning.company>"
+HIRING_FROM = "Lavender House Cleaning Hiring <newhire@lavenderhousecleaning.company>"
 HIRING_INBOX = "newhire@lavenderhousecleaning.company"
 BOOKINGS_FROM = "Lavender House Cleaning <info@lavenderhousecleaning.company>"
 BOOKINGS_INBOX = "info@lavenderhousecleaning.company"

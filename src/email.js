@@ -6,7 +6,7 @@
 //
 // Config (wrangler.toml [vars], secrets via `wrangler secret put`):
 //   RESEND_API_KEY  secret — Resend API key (domain must be verified in Resend)
-//   HIRING_FROM     "Lavender House Hiring <newhire@lavenderhousecleaning.company>"
+//   HIRING_FROM     "Lavender House Cleaning Hiring <newhire@lavenderhousecleaning.company>"
 //   HIRING_INBOX    where new-application alerts go (newhire@...)
 //   SITE_URL        public site, used for links in emails
 
@@ -16,7 +16,7 @@ const PHONE_TEL = "tel:14425880028";
 
 function cfg(env) {
   return {
-    from: env.HIRING_FROM || "Lavender House Hiring <newhire@lavenderhousecleaning.company>",
+    from: env.HIRING_FROM || "Lavender House Cleaning Hiring <newhire@lavenderhousecleaning.company>",
     inbox: env.HIRING_INBOX || "newhire@lavenderhousecleaning.company",
     bookingFrom: env.BOOKINGS_FROM || "Lavender House Cleaning <info@lavenderhousecleaning.company>",
     bookingInbox: env.BOOKINGS_INBOX || "info@lavenderhousecleaning.company",
@@ -39,7 +39,7 @@ function trackLabel(payTrack) {
 }
 
 // Simple, mobile-friendly HTML wrapper that renders well in Gmail/Outlook/iOS Mail.
-function layout(title, bodyHtml, footer = "You're receiving this because you applied for a cleaner position.", signoff = "The Lavender House Hiring Team") {
+function layout(title, bodyHtml, footer = "You're receiving this because you applied for a cleaner position.", signoff = "The Lavender House Cleaning Hiring Team") {
   return `<!DOCTYPE html><html><body style="margin:0;background:#f6f2fa;font-family:Arial,Helvetica,sans-serif;color:#2b2233;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f6f2fa;padding:24px 12px;"><tr><td align="center">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:14px;overflow:hidden;">
@@ -93,11 +93,11 @@ export function applicationReceived(env, a) {
   const c = cfg(env);
   const name = esc(firstName(a.name));
   const subject = a.quizPassed
-    ? "Application received — next steps with Lavender House"
-    : "We received your Lavender House application";
+    ? "Application received — next steps with Lavender House Cleaning"
+    : "We received your Lavender House Cleaning application";
   const body = a.quizPassed
     ? `<p>Hi ${name},</p>
-<p>Thank you for applying to clean with Lavender House! You <strong>passed</strong> our cleaning knowledge quiz.</p>
+<p>Thank you for applying to clean with Lavender House Cleaning! You <strong>passed</strong> our cleaning knowledge quiz.</p>
 <p><strong>What happens next</strong></p>
 <ol style="padding-left:20px;margin:0 0 12px;">
 <li>Our hiring team reviews your application (usually within 1&ndash;2 business days).</li>
@@ -107,12 +107,12 @@ export function applicationReceived(env, a) {
 <p><strong>Pay track you chose:</strong> ${esc(trackLabel(a.payTrack))}</p>
 <p>Please watch for a call or text from <strong>${PHONE_DISPLAY}</strong> and check your spam folder for emails from newhire@lavenderhousecleaning.company.</p>`
     : `<p>Hi ${name},</p>
-<p>Thank you for your interest in cleaning with Lavender House. We've received your application.</p>
+<p>Thank you for your interest in cleaning with Lavender House Cleaning. We've received your application.</p>
 <p>Your quiz score didn't meet our requirement this time, so we can't move your application forward right now. Our standards are high because our clients trust us with their homes.</p>
 <p>We appreciate the time you took, and we wish you the very best.</p>`;
   const text = a.quizPassed
-    ? `Hi ${firstName(a.name)}, thank you for applying to Lavender House! You passed our quiz. Next: we review your application (1-2 business days), then call or text you from ${PHONE_DISPLAY} to set up a short phone interview. Pay track: ${trackLabel(a.payTrack)}.`
-    : `Hi ${firstName(a.name)}, thank you for applying to Lavender House. Your quiz score didn't meet our requirement this time, so we can't move forward right now. We appreciate your time.`;
+    ? `Hi ${firstName(a.name)}, thank you for applying to Lavender House Cleaning! You passed our quiz. Next: we review your application (1-2 business days), then call or text you from ${PHONE_DISPLAY} to set up a short phone interview. Pay track: ${trackLabel(a.payTrack)}.`
+    : `Hi ${firstName(a.name)}, thank you for applying to Lavender House Cleaning. Your quiz score didn't meet our requirement this time, so we can't move forward right now. We appreciate your time.`;
   return { to: a.email, subject, html: layout(a.quizPassed ? "You passed — here's what's next" : "Thank you for applying", body), text };
 }
 
@@ -140,7 +140,7 @@ export function welcomeNewHire(env, a, inviteToken) {
   const c = cfg(env);
   const link = `${c.site}/set-password.html?token=${encodeURIComponent(inviteToken)}`;
   const body = `<p>Hi ${esc(firstName(a.name))},</p>
-<p><strong>Welcome to the Lavender House team!</strong> We're excited to have you.</p>
+<p><strong>Welcome to the Lavender House Cleaning team!</strong> We're excited to have you.</p>
 <p><strong>Step 1 &mdash; Set up your cleaner account</strong><br>Tap the button below to create your password. This link works for 7 days.</p>
 ${button(link, "Set Up My Account")}
 <p><strong>Step 2 &mdash; Getting started</strong></p>
@@ -152,22 +152,22 @@ ${button(link, "Set Up My Account")}
 <p style="font-size:13px;color:#6b5c78;">If the button doesn't work, copy this link into your browser:<br>${esc(link)}</p>`;
   return {
     to: a.email,
-    subject: "Welcome to Lavender House — set up your account",
+    subject: "Welcome to Lavender House Cleaning — set up your account",
     html: layout("Welcome to the team!", body),
-    text: `Welcome to Lavender House, ${firstName(a.name)}! Set up your cleaner account (link valid 7 days): ${link}  Pay: ${trackLabel(a.payTrack)}, paid Fridays. We'll call or text from ${PHONE_DISPLAY} to schedule orientation.`,
+    text: `Welcome to Lavender House Cleaning, ${firstName(a.name)}! Set up your cleaner account (link valid 7 days): ${link}  Pay: ${trackLabel(a.payTrack)}, paid Fridays. We'll call or text from ${PHONE_DISPLAY} to schedule orientation.`,
   };
 }
 
 export function notSelected(env, a) {
   const body = `<p>Hi ${esc(firstName(a.name))},</p>
-<p>Thank you for applying to clean with Lavender House and for the time you put into our application.</p>
+<p>Thank you for applying to clean with Lavender House Cleaning and for the time you put into our application.</p>
 <p>After careful review, we've decided not to move forward with your application at this time. We'll keep your information on file and may reach out if a better match opens up in your area.</p>
 <p>We wish you all the best.</p>`;
   return {
     to: a.email,
-    subject: "Your Lavender House application",
+    subject: "Your Lavender House Cleaning application",
     html: layout("Thank you for applying", body),
-    text: `Hi ${firstName(a.name)}, thank you for applying to Lavender House. After careful review we've decided not to move forward at this time. We'll keep your information on file. We wish you all the best.`,
+    text: `Hi ${firstName(a.name)}, thank you for applying to Lavender House Cleaning. After careful review we've decided not to move forward at this time. We'll keep your information on file. We wish you all the best.`,
   };
 }
 
@@ -177,14 +177,14 @@ export function bookingReceived(env, b) {
   const c = cfg(env);
   const rows = [["Service", b.service], ["Home size", b.homeSize], ["Area", b.area], ["Add-ons", b.addons || "None"]];
   const body = `<p>Hi ${esc(firstName(b.name))},</p>
-<p>Thank you for choosing Lavender House! We've received your cleaning request.</p>
+<p>Thank you for choosing Lavender House Cleaning! We've received your cleaning request.</p>
 <table cellpadding="6" style="border-collapse:collapse;font-size:15px;margin:8px 0 12px;">${rows.map(([k, v]) => `<tr><td><strong>${k}</strong></td><td>${esc(v)}</td></tr>`).join("")}</table>
 <p><strong>What happens next:</strong> we'll call or text you at ${esc(b.phone)} to confirm your date, time and flat-rate price. Nothing is charged until you confirm.</p>`;
   return {
     to: b.email, from: c.bookingFrom, replyTo: c.bookingInbox,
-    subject: "We received your cleaning request — Lavender House",
-    html: layout("Request received", body, "You're receiving this because you requested a cleaning.", "The Lavender House Team"),
-    text: `Hi ${firstName(b.name)}, thank you for choosing Lavender House! We received your request (${b.service}, ${b.homeSize}, ${b.area}). We'll call or text you at ${b.phone} to confirm your date, time and price. Questions: ${PHONE_DISPLAY}.`,
+    subject: "We received your cleaning request — Lavender House Cleaning",
+    html: layout("Request received", body, "You're receiving this because you requested a cleaning.", "The Lavender House Cleaning Team"),
+    text: `Hi ${firstName(b.name)}, thank you for choosing Lavender House Cleaning! We received your request (${b.service}, ${b.homeSize}, ${b.area}). We'll call or text you at ${b.phone} to confirm your date, time and price. Questions: ${PHONE_DISPLAY}.`,
   };
 }
 
