@@ -8,6 +8,7 @@ import applicantRoutes from "./applicants.js";
 import cleanerRoutes from "./cleaners.js";
 import reviewRoutes from "./reviews.js";
 import reportRoutes from "./reports.js";
+import { publicLeadRoutes, adminLeadRoutes } from "./leads.js";
 
 const app = new Hono();
 
@@ -27,6 +28,8 @@ app.route("/api/staff/applicants", applicantRoutes);
 app.route("/api/staff/cleaners", cleanerRoutes);
 app.route("/api/reviews", reviewRoutes);
 app.route("/api/staff/reports", reportRoutes);
+app.route("/api/leads", publicLeadRoutes);
+app.route("/api/admin/lead-drafts", adminLeadRoutes);
 
 app.onError((err, c) => {
   console.error(err);

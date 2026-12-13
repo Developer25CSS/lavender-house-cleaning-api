@@ -11,7 +11,7 @@
 //   SITE_URL        public site, used for links in emails
 
 const BRAND = "#995ec9";
-const PHONE_DISPLAY = "442.588.0028";
+export const PHONE_DISPLAY = "442.588.0028";
 const PHONE_TEL = "tel:14425880028";
 
 function cfg(env) {
