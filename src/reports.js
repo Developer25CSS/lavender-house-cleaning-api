@@ -50,7 +50,10 @@ app.get("/summary", async (c) => {
 });
 
 function csvEscape(value) {
-  const s = String(value == null ? "" : value);
+  let s = String(value == null ? "" : value);
+  // Stop spreadsheet formula injection: a customer-typed name like
+  // "=HYPERLINK(...)" must open in Excel as plain text, not a formula.
+  if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
   return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 }
 

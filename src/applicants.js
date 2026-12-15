@@ -59,7 +59,7 @@ app.patch("/:id", async (c) => {
 
   const updated = await prisma.applicant.update({ where: { id: applicant.id }, data: { status } });
 
-  const inviteToken = await signInviteToken(c.env, user.id);
+  const inviteToken = await signInviteToken(c.env, user.id, user.passwordHash);
   // Await this one so the dashboard can tell staff whether the welcome email
   // actually went out (and fall back to sharing the link by hand if not).
   const email = await sendEmail(c.env, welcomeNewHire(c.env, updated, inviteToken));

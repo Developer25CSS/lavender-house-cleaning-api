@@ -3,7 +3,8 @@ import { getCookie } from "hono/cookie";
 import { jwtVerify } from "jose";
 import { getPrisma } from "./prisma.js";
 import { sendEmail, sendLater, bookingReceived, newBookingAlert } from "./email.js";
-import { requireAuth, requireRole, requireActiveStaff, secretKey, getToken } from "./middleware.js";
+import { requireAuth, requireRole, requireActiveStaff, secretKey, getToken, JWT_OPTS } from "./middleware.js";
+import { rateLimit, isEmail, okStr, cleanStr } from "./security.js";
 
 const app = new Hono();
 
@@ -13,8 +14,8 @@ async function optionalAuth(c, next) {
   const token = getToken(c);
   if (token) {
     try {
-      const { payload } = await jwtVerify(token, secretKey(c.env));
-      c.set("user", payload);
+      const { payload } = await jwtVerify(token, secretKey(c.env), JWT_OPTS);
+      if (!payload.purpose && payload.id) c.set("user", payload);
     } catch {
       // guest booking with a stale cookie is still fine
     }
@@ -24,11 +25,22 @@ async function optionalAuth(c, next) {
 
 const CLEANER_SELECT = { id: true, name: true };
 
-app.post("/", optionalAuth, async (c) => {
+const bookingLimit = rateLimit({ windowMs: 15 * 60 * 1000, max: 10 });
+
+app.post("/", bookingLimit, optionalAuth, async (c) => {
   const body = await c.req.json();
   const { name, phone, email, homeSize, service, area, addons, notes, totalPrice, preferredCleanerId } = body;
   if (!name || !phone || !email || !homeSize || !service || !area) {
     return c.json({ error: "Missing required booking fields" }, 400);
+  }
+  const fieldsOk =
+    okStr(name, 120, true) && okStr(phone, 40, true) && isEmail(email) &&
+    okStr(homeSize, 120, true) && okStr(service, 120, true) && okStr(area, 200, true) &&
+    (addons == null || okStr(typeof addons === "string" ? addons : JSON.stringify(addons), 2000)) &&
+    okStr(notes, 8000) && (preferredCleanerId == null || okStr(preferredCleanerId, 64));
+  const priceNum = totalPrice == null || totalPrice === "" ? null : Number(totalPrice);
+  if (!fieldsOk || (priceNum != null && (!Number.isFinite(priceNum) || priceNum < 0 || priceNum > 1000000))) {
+    return c.json({ error: "Please check your booking details and try again" }, 400);
   }
 
   const prisma = getPrisma(c.env);
@@ -49,15 +61,15 @@ app.post("/", optionalAuth, async (c) => {
   const booking = await prisma.booking.create({
     data: {
       userId: user ? user.id : null,
-      name,
-      phone,
-      email,
-      homeSize,
-      service,
-      area,
-      addons: addons || null,
-      notes: notes || null,
-      totalPrice: totalPrice != null ? Number(totalPrice) : null,
+      name: cleanStr(name),
+      phone: cleanStr(phone),
+      email: email.trim().toLowerCase(),
+      homeSize: cleanStr(homeSize),
+      service: cleanStr(service),
+      area: cleanStr(area),
+      addons: addons ? (typeof addons === "string" ? addons : JSON.stringify(addons)) : null,
+      notes: cleanStr(notes),
+      totalPrice: priceNum,
       preferredCleanerId: validPreferredCleanerId,
     },
   });

@@ -3,7 +3,8 @@ import { setCookie, deleteCookie } from "hono/cookie";
 import bcrypt from "bcryptjs";
 import { SignJWT, jwtVerify } from "jose";
 import { getPrisma } from "./prisma.js";
-import { requireAuth, requireActiveStaff, secretKey } from "./middleware.js";
+import { requireAuth, requireActiveStaff, secretKey, JWT_OPTS } from "./middleware.js";
+import { rateLimit, isEmail, okStr, cleanStr } from "./security.js";
 
 const app = new Hono();
 
@@ -11,7 +12,9 @@ function cookieOpts() {
   return {
     httpOnly: true,
     secure: true,
-    sameSite: "None",
+    // The site and API share lavenderhousecleaning.company, so "Lax" works
+    // and blocks the cookie from being sent by other websites (CSRF).
+    sameSite: "Lax",
     path: "/",
     maxAge: 30 * 24 * 60 * 60,
   };
@@ -33,22 +36,42 @@ async function signToken(env, user) {
 
 // Used by the applicant-hiring flow to hand a new hire a one-time link to set
 // their own password, instead of the owner needing to run seed-staff per hire.
-export async function signInviteToken(env, userId) {
-  return new SignJWT({ id: userId, purpose: "invite" })
+// "pv" fingerprints the password hash at issue time, so the link stops
+// working the moment the password is set: each invite link is single-use.
+async function passwordFingerprint(hash) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(hash || "")));
+  return Array.from(new Uint8Array(digest)).slice(0, 12).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export async function signInviteToken(env, userId, passwordHash) {
+  return new SignJWT({ id: userId, purpose: "invite", pv: await passwordFingerprint(passwordHash) })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime("7d")
     .sign(secretKey(env));
 }
 
-app.post("/signup", async (c) => {
+// Slow down password guessing and account spam from any one address.
+const loginLimit = rateLimit({ windowMs: 15 * 60 * 1000, max: 10 });
+const signupLimit = rateLimit({ windowMs: 60 * 60 * 1000, max: 5 });
+const passwordLimit = rateLimit({ windowMs: 15 * 60 * 1000, max: 10 });
+
+function passwordProblem(password) {
+  if (typeof password !== "string" || password.length < 8) return "Password must be at least 8 characters";
+  if (password.length > 72) return "Password must be 72 characters or fewer";
+  return null;
+}
+
+app.post("/signup", signupLimit, async (c) => {
   const { email, password, name, phone } = await c.req.json();
   if (!email || !password || !name) {
     return c.json({ error: "Name, email and password are required" }, 400);
   }
-  if (password.length < 8) {
-    return c.json({ error: "Password must be at least 8 characters" }, 400);
+  if (!isEmail(email) || !okStr(name, 120, true) || !okStr(phone, 40)) {
+    return c.json({ error: "Please check your name, email and phone" }, 400);
   }
+  const pwErr = passwordProblem(password);
+  if (pwErr) return c.json({ error: pwErr }, 400);
 
   const prisma = getPrisma(c.env);
   const existing = await prisma.user.findUnique({ where: { email: email.toLowerCase() } });
@@ -56,7 +79,7 @@ app.post("/signup", async (c) => {
 
   const passwordHash = await bcrypt.hash(password, 10);
   const user = await prisma.user.create({
-    data: { email: email.toLowerCase(), passwordHash, name, phone },
+    data: { email: email.toLowerCase(), passwordHash, name: cleanStr(name), phone: cleanStr(phone) },
   });
 
   const token = await signToken(c.env, user);
@@ -64,9 +87,12 @@ app.post("/signup", async (c) => {
   return c.json(withAppToken(c, { id: user.id, email: user.email, name: user.name, role: user.role }, token), 201);
 });
 
-app.post("/login", async (c) => {
+app.post("/login", loginLimit, async (c) => {
   const { email, password } = await c.req.json();
   if (!email || !password) return c.json({ error: "Email and password are required" }, 400);
+  if (typeof email !== "string" || typeof password !== "string" || email.length > 254 || password.length > 72) {
+    return c.json({ error: "Invalid email or password" }, 401);
+  }
 
   const prisma = getPrisma(c.env);
   const user = await prisma.user.findUnique({ where: { email: email.toLowerCase() } });
@@ -94,22 +120,27 @@ app.get("/me", requireAuth, requireActiveStaff, (c) => {
 
 // Consumes an invite token (issued when staff marks an applicant HIRED) so a
 // new hire can set their own real password on the placeholder account.
-app.post("/set-password", async (c) => {
+app.post("/set-password", passwordLimit, async (c) => {
   const { token, password } = await c.req.json();
-  if (!token || !password) return c.json({ error: "Token and password are required" }, 400);
-  if (password.length < 8) return c.json({ error: "Password must be at least 8 characters" }, 400);
+  if (!token || !password || typeof token !== "string") return c.json({ error: "Token and password are required" }, 400);
+  const pwErr = passwordProblem(password);
+  if (pwErr) return c.json({ error: pwErr }, 400);
 
   let payload;
   try {
-    ({ payload } = await jwtVerify(token, secretKey(c.env)));
+    ({ payload } = await jwtVerify(token, secretKey(c.env), JWT_OPTS));
   } catch {
     return c.json({ error: "This invite link is invalid or has expired" }, 400);
   }
-  if (payload.purpose !== "invite") return c.json({ error: "Invalid token" }, 400);
+  if (payload.purpose !== "invite" || !payload.pv) return c.json({ error: "This invite link is invalid or has expired" }, 400);
 
   const prisma = getPrisma(c.env);
   const user = await prisma.user.findUnique({ where: { id: payload.id } });
-  if (!user) return c.json({ error: "Account not found" }, 404);
+  // A used link no longer matches the (changed) password hash.
+  if (!user || payload.pv !== (await passwordFingerprint(user.passwordHash))) {
+    return c.json({ error: "This invite link has already been used or has expired" }, 400);
+  }
+  if (user.employmentStatus === "TERMINATED") return c.json({ error: "Account no longer active" }, 403);
 
   const passwordHash = await bcrypt.hash(password, 10);
   const updated = await prisma.user.update({ where: { id: user.id }, data: { passwordHash } });

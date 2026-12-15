@@ -6,6 +6,9 @@ export function secretKey(env) {
   return new TextEncoder().encode(env.JWT_SECRET);
 }
 
+// Only HS256 session tokens signed with our secret are accepted.
+export const JWT_OPTS = { algorithms: ["HS256"] };
+
 // Website sends the session in an HTTP-only cookie; the mobile app sends
 // "Authorization: Bearer <token>". Either is accepted.
 export function getToken(c) {
@@ -18,18 +21,20 @@ export async function requireAuth(c, next) {
   const token = getToken(c);
   if (!token) return c.json({ error: "Not logged in" }, 401);
   try {
-    const { payload } = await jwtVerify(token, secretKey(c.env));
+    const { payload } = await jwtVerify(token, secretKey(c.env), JWT_OPTS);
+    // Invite links are single-purpose tokens, never a login session.
+    if (payload.purpose || !payload.id || !payload.role) throw new Error("not a session token");
     c.set("user", payload);
-    await next();
   } catch {
     return c.json({ error: "Invalid or expired session" }, 401);
   }
+  await next();
 }
 
 export function requireRole(...roles) {
   return async (c, next) => {
     const user = c.get("user");
-    if (!roles.includes(user.role)) {
+    if (!user || !roles.includes(user.role)) {
       return c.json({ error: "Not allowed" }, 403);
     }
     await next();

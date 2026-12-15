@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { getPrisma } from "./prisma.js";
 import { sendEmail, sendLater, applicationReceived, newApplicationAlert } from "./email.js";
+import { isEmail, okStr, cleanStr } from "./security.js";
 
 const app = new Hono();
 
@@ -44,6 +45,10 @@ app.post("/apply", rateLimit, async (c) => {
   if (!name || !email || !phone || !["OWN_SUPPLIES", "COMPANY_SUPPLIES"].includes(payTrack) || !Array.isArray(answers)) {
     return c.json({ error: "Missing or invalid application fields" }, 400);
   }
+  if (!okStr(name, 120, true) || !isEmail(email) || !okStr(phone, 40, true) || answers.length > 100 ||
+      !answers.every((a) => Number.isInteger(a) && a >= 0 && a < 20)) {
+    return c.json({ error: "Missing or invalid application fields" }, 400);
+  }
 
   const prisma = getPrisma(c.env);
   const existing = await prisma.applicant.findUnique({ where: { email: email.toLowerCase() } });
@@ -65,9 +70,9 @@ app.post("/apply", rateLimit, async (c) => {
 
   const created = await prisma.applicant.create({
     data: {
-      name,
-      email: email.toLowerCase(),
-      phone,
+      name: cleanStr(name),
+      email: email.trim().toLowerCase(),
+      phone: cleanStr(phone),
       payTrack,
       answers: JSON.stringify(answers),
       quizScore,

@@ -1,7 +1,9 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
+import { secureHeaders } from "hono/secure-headers";
+import { bodyLimit } from "hono/body-limit";
 
-import authRoutes, { signInviteToken } from "./auth.js";
+import authRoutes from "./auth.js";
 import bookingRoutes from "./bookings.js";
 import quizRoutes from "./quiz.js";
 import applicantRoutes from "./applicants.js";
@@ -11,12 +13,40 @@ import reportRoutes from "./reports.js";
 
 const app = new Hono();
 
+// Only the live site may call the API with credentials. If CORS_ORIGIN is
+// ever missing, fail closed (no cross-origin access) instead of allowing all.
 app.use("*", async (c, next) => {
   const allowedOrigins = (c.env.CORS_ORIGIN || "").split(",").map((s) => s.trim()).filter(Boolean);
   return cors({
-    origin: allowedOrigins.length ? allowedOrigins : "*",
+    origin: (origin) => (allowedOrigins.includes(origin) ? origin : null),
     credentials: true,
+    allowMethods: ["GET", "POST", "PATCH", "OPTIONS"],
+    allowHeaders: ["Content-Type", "Authorization", "X-Client"],
+    maxAge: 600,
   })(c, next);
+});
+
+app.use("*", secureHeaders({
+  contentSecurityPolicy: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] },
+  strictTransportSecurity: "max-age=31536000; includeSubDomains",
+  xFrameOptions: "DENY",
+  referrerPolicy: "no-referrer",
+  crossOriginResourcePolicy: "same-site",
+}));
+
+// Reject oversized request bodies (protects against memory/abuse attacks).
+app.use("/api/*", bodyLimit({
+  maxSize: 100 * 1024,
+  onError: (c) => c.json({ error: "Request too large" }, 413),
+}));
+
+// Refuse to run with a missing or weak signing secret.
+app.use("/api/*", async (c, next) => {
+  if (!c.env.JWT_SECRET || c.env.JWT_SECRET.length < 32) {
+    console.error("JWT_SECRET is missing or shorter than 32 characters");
+    return c.json({ error: "Server error" }, 500);
+  }
+  await next();
 });
 
 app.get("/health", (c) => c.json({ ok: true }));
@@ -27,6 +57,8 @@ app.route("/api/staff/applicants", applicantRoutes);
 app.route("/api/staff/cleaners", cleanerRoutes);
 app.route("/api/reviews", reviewRoutes);
 app.route("/api/staff/reports", reportRoutes);
+
+app.notFound((c) => c.json({ error: "Not found" }, 404));
 
 app.onError((err, c) => {
   console.error(err);
