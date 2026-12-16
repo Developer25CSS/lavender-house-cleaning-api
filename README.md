@@ -42,3 +42,24 @@ npm run prisma:generate
 npx prisma db push
 npm run dev
 ```
+
+
+## Client and business reviews (moderated)
+
+Visitors can submit a review; the Founder & CEO decides what is published. Every submission is stored as `pending`. Only `approved` reviews are returned publicly, and the reviewer's email is never returned by the public route. Nothing can edit review text (there is no such route, and a database trigger blocks it).
+
+Table: `reviews` (`migrations/0004_reviews.sql`, safe to re-run).
+
+```
+POST /reviews                          public (website origins only)
+GET  /reviews                          public: approved reviews only, newest first, no email
+GET  /admin/reviews[?status=...]       admin: pending (default) | approved | rejected | all
+POST /admin/reviews/:id/approve        admin: publish
+POST /admin/reviews/:id/reject         admin: hide, optional {"reason": "..."} (private, never shown)
+```
+
+**POST /reviews** body (JSON): `name` (2-80), `townOrCompany` (optional, up to 100), `clientType` (`home` or `business`), `rating` (1-5), `body` (10-1,500 characters), `email` (private). Leave the hidden `website` field empty (spam trap). Response `201`: `{ ok, message }`. Errors: `400` (with `fields`), `403` (other origin), `413`, `429` (2 per email per day, 60 per hour overall, 300 waiting), `500`.
+
+**Admin routes** need `Authorization: Bearer <ADMIN_TOKEN>` (same secret as the lead drafts; `503` if it is not set). Logs contain ids only. The older `/api/reviews` route is the cleaner rating tied to a booking and is unchanged.
+
+Local test: `npm run db:migrate:reviews:local` then `npm run dev`; automated tests: `npm test` (Node 22.13+, in-memory SQLite stand-in for D1).

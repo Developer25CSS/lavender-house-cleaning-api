@@ -10,6 +10,7 @@ import applicantRoutes from "./applicants.js";
 import cleanerRoutes from "./cleaners.js";
 import reviewRoutes from "./reviews.js";
 import reportRoutes from "./reports.js";
+import { publicReviewRoutes, adminReviewRoutes } from "./clientReviews.js";
 
 const app = new Hono();
 
@@ -57,6 +58,8 @@ app.route("/api/staff/applicants", applicantRoutes);
 app.route("/api/staff/cleaners", cleanerRoutes);
 app.route("/api/reviews", reviewRoutes);
 app.route("/api/staff/reports", reportRoutes);
+app.route("/reviews", publicReviewRoutes);
+app.route("/admin/reviews", adminReviewRoutes);
 
 app.notFound((c) => c.json({ error: "Not found" }, 404));
 
