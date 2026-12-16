@@ -2,6 +2,7 @@ name = "lavender-house-cleaning-api"
 main = "src/index.js"
 compatibility_date = "2026-08-27"
 compatibility_flags = ["nodejs_compat"]
+account_id = "98097e6545c460df74e29e2025c5d5b7"
 
 # Serve the API on the site's own domain so login cookies are first-party
 # (Safari/iPhone block cookies from a different domain like workers.dev).
