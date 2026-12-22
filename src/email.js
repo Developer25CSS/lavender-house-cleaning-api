@@ -147,7 +147,7 @@ ${button(link, "Set Up My Account")}
 <ul style="padding-left:20px;margin:0 0 12px;">
 <li>Pay track: ${esc(trackLabel(a.payTrack))}, paid every Friday.</li>
 <li>Watch for a call or text from ${PHONE_DISPLAY} to schedule your orientation and first cleaning.</li>
-<li>Have your ID and the details you'll need for your 1099 paperwork ready.</li>
+<li>Have your ID and work documents ready for your new-hire paperwork.</li>
 </ul>
 <p style="font-size:13px;color:#6b5c78;">If the button doesn't work, copy this link into your browser:<br>${esc(link)}</p>`;
   return {
