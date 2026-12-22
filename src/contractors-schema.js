@@ -5,7 +5,7 @@ export const CONTRACTOR_TABLES = [
   "id" TEXT NOT NULL PRIMARY KEY, "kind" TEXT NOT NULL, "name" TEXT NOT NULL, "business" TEXT, "phone" TEXT NOT NULL,
   "email" TEXT NOT NULL, "details" TEXT NOT NULL, "quizScore" INTEGER NOT NULL, "quizPassed" INTEGER NOT NULL,
   "status" TEXT NOT NULL DEFAULT 'PENDING', "tokenHash" TEXT, "tokenExpires" TEXT, "stripeSessionId" TEXT,
-  "idStatus" TEXT NOT NULL DEFAULT 'none', "idName" TEXT, "idConsentAt" TEXT, "viewedAt" TEXT, "approvedAt" TEXT,
+  "idStatus" TEXT NOT NULL DEFAULT 'none', "idName" TEXT, "idConsentAt" TEXT, "viewedAt" TEXT, "approvedAt" TEXT, "party" TEXT,
   "createdAt" TEXT NOT NULL
 )`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "ContractorApplication_email_key" ON "ContractorApplication"("email")`,
@@ -17,6 +17,6 @@ export const CONTRACTOR_TABLES = [
   "id" TEXT NOT NULL PRIMARY KEY, "applicationId" TEXT NOT NULL UNIQUE REFERENCES "ContractorApplication"("id"),
   "version" INTEGER NOT NULL, "docText" TEXT NOT NULL, "docHash" TEXT NOT NULL, "signerName" TEXT NOT NULL,
   "signerTitle" TEXT, "business" TEXT NOT NULL, "initials" TEXT NOT NULL, "ip" TEXT, "userAgent" TEXT, "signedAt" TEXT NOT NULL,
-  "coName" TEXT, "coTitle" TEXT, "coSignedAt" TEXT
+  "coName" TEXT, "coTitle" TEXT, "coSignedAt" TEXT, "partyType" TEXT
 )`,
 ];

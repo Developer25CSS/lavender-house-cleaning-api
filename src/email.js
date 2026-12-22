@@ -227,7 +227,7 @@ ${button(link, "Open My Private Link")}
 }
 
 function signedText(s) {
-  return `${s.docText}\n\nSIGNED ELECTRONICALLY\nContractor: ${s.signerName}${s.signerTitle ? `, ${s.signerTitle}` : ""}\nBusiness: ${s.business}\nInitials on the Colorado notice: ${s.initials}\nSigned (UTC): ${s.signedAt}\n\nFor Lavender House Cleaning Inc: ${s.coName}, ${s.coTitle}\nSigned (UTC): ${s.coSignedAt}\n\nAgreement version: ${s.version}\nDocument fingerprint (SHA-256): ${s.docHash}`;
+  return `${s.docText}\n\nSIGNED ELECTRONICALLY\n${s.partyType === "company" ? `Contractor: ${s.business}\nBy: ${s.signerName}, ${s.signerTitle}` : `Contractor: ${s.signerName}${s.business && s.business !== s.signerName ? `, doing business as ${s.business}` : ""}`}\nInitials on the Colorado notice: ${s.initials}\nSigned (UTC): ${s.signedAt}\n\nFor Lavender House Cleaning Inc: ${s.coName}, ${s.coTitle}\nSigned (UTC): ${s.coSignedAt}\n\nAgreement version: ${s.version}\nDocument fingerprint (SHA-256): ${s.docHash}`;
 }
 
 export function contractorComplete(env, a, s) {

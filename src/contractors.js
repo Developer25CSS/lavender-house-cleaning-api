@@ -105,7 +105,7 @@ mine.use("*", rateLimit({ windowMs: 15 * 60 * 1000, max: 120 }), async (c, next)
 
 mine.get("/", (c) => {
   const a = c.get("a");
-  return c.json({ name: a.name, business: a.business, status: a.status, idStatus: a.idStatus });
+  return c.json({ name: a.name, business: a.business, status: a.status, idStatus: a.idStatus, party: partyOf(a) });
 });
 
 mine.post("/verify", async (c) => {
@@ -149,20 +149,64 @@ mine.post("/verify/refresh", async (c) => {
   return c.json({ idStatus });
 });
 
+// ---------- Who is signing: a person or a company ----------
+const ENTITIES = { llc: "limited liability company", corporation: "corporation", partnership: "partnership", nonprofit: "nonprofit corporation", other: "business" };
+const partyOf = (a) => { try { return a.party ? JSON.parse(a.party) : null; } catch { return null; } };
+
+export function readParty(b, personName) {
+  const line = (v, max, req) => okStr(v, max, req) && !/[\r\n{}]/.test(v || "");
+  if (!b || !["person", "company"].includes(b.type)) return { error: "Choose whether you are signing as yourself or for a company" };
+  if (!line(b.street, 120, true) || !line(b.city, 60, true) || !line(b.state, 30, true) || !/^\d{5}(-\d{4})?$/.test(String(b.zip || "").trim())) {
+    return { error: "Please enter your full mailing address" };
+  }
+  const p = { type: b.type, street: cleanStr(b.street), city: cleanStr(b.city), state: cleanStr(b.state), zip: cleanStr(b.zip) };
+  if (!line(b.tradeName, 160)) return { error: "Please check the trade name" };
+  p.tradeName = cleanStr(b.tradeName);
+  if (b.type === "person") return { party: { ...p, legalName: personName } };
+  if (!line(b.legalName, 160, true)) return { error: "Please enter the company's legal name" };
+  if (!Object.hasOwn(ENTITIES, b.entity)) return { error: "Please choose the type of company" };
+  if (!line(b.formedIn, 30, true)) return { error: "Please choose where the company was formed" };
+  if (!line(b.title, 80, true)) return { error: "Please enter your title at the company" };
+  return { party: { ...p, legalName: cleanStr(b.legalName), entity: b.entity, formedIn: cleanStr(b.formedIn), title: cleanStr(b.title) } };
+}
+
+// "Lopez Cleaning LLC, a Colorado limited liability company, doing business as Sparkle, of 12 Main St, Pueblo, Colorado 81003"
+export function describeParty(p) {
+  const kind = p.type === "person" ? "an individual" : `${/^[AEIOU]/i.test(p.formedIn) && p.formedIn !== "Utah" ? "an" : "a"} ${p.formedIn} ${ENTITIES[p.entity]}`;
+  const dba = p.tradeName && p.tradeName.toLowerCase() !== p.legalName.toLowerCase() ? `, doing business as ${p.tradeName}` : "";
+  return `${p.legalName}, ${kind}${dba}, of ${p.street}, ${p.city}, ${p.state} ${p.zip}`;
+}
+
+function fill(body, party, start) {
+  // Functions, so a "$" in a name is never treated as a pattern.
+  return body
+    .replaceAll("{{CONTRACTOR}}", () => describeParty(party))
+    .replaceAll("{{START}}", () => denver(start))
+    .replaceAll("{{END}}", () => denver(new Date(start.getTime() + TERM_DAYS * 864e5)));
+}
+
+mine.post("/details", async (c) => {
+  const a = c.get("a");
+  if (a.idStatus !== "verified") return c.json({ error: "Please finish the ID check first" }, 403);
+  if (a.status === "SIGNED") return c.json({ error: "This agreement is already signed" }, 409);
+  const { party, error } = readParty(await c.req.json(), a.name);
+  if (error) return c.json({ error }, 400);
+  await run(c, `UPDATE "ContractorApplication" SET party = ? WHERE id = ?`, JSON.stringify(party), a.id);
+  return c.json({ party });
+});
+
 async function buildDoc(c, a) {
   const g = await latestAgreement(c);
   if (!g) return null;
   const start = a.approvedAt ? new Date(a.approvedAt) : new Date();
-  const text = g.body
-    .replaceAll("{{CONTRACTOR}}", a.business || a.name)
-    .replaceAll("{{START}}", denver(start))
-    .replaceAll("{{END}}", denver(new Date(start.getTime() + TERM_DAYS * 864e5)));
+  const text = fill(g.body, partyOf(a), start);
   return { version: g.version, text, hash: await sha256(text) };
 }
 
 mine.get("/agreement", async (c) => {
   const a = c.get("a");
   if (a.idStatus !== "verified") return c.json({ error: "Please finish the ID check first" }, 403);
+  if (!partyOf(a)) return c.json({ error: "Please fill in your details first" }, 409);
   const doc = await buildDoc(c, a);
   if (!doc) return c.json({ error: "The agreement is not ready yet" }, 503);
   if (!a.viewedAt) await run(c, `UPDATE "ContractorApplication" SET viewedAt = ? WHERE id = ?`, now(), a.id);
@@ -175,21 +219,21 @@ mine.post("/sign", async (c) => {
   if (a.idStatus !== "verified") return c.json({ error: "Please finish the ID check first" }, 403);
   if (a.status === "SIGNED") return c.json({ error: "This agreement is already signed" }, 409);
   if (b.electronic !== true || b.agree !== true) return c.json({ error: "Please tick both boxes to sign" }, 400);
-  if (!okStr(b.name, 120, true) || !okStr(b.title, 80) || !okStr(b.business, 160, true) || !okStr(b.initials, 6, true)) {
-    return c.json({ error: "Please fill in your name, business name and initials" }, 400);
-  }
+  const party = partyOf(a);
+  if (!party) return c.json({ error: "Please fill in your details first" }, 409);
+  if (!okStr(b.name, 120, true) || !okStr(b.initials, 6, true)) return c.json({ error: "Please fill in your name and initials" }, 400);
   if (!namesMatch(b.name, a.name)) return c.json({ error: "Please sign with the same name as your application" }, 400);
   const doc = await buildDoc(c, a);
   // Sign exactly the text that was on screen.
   if (!doc || b.hash !== doc.hash) return c.json({ error: "The agreement was updated. Please reload and read it again." }, 409);
   const sig = {
-    id: crypto.randomUUID(), version: doc.version, docText: doc.text, docHash: doc.hash, signerName: cleanStr(b.name), signerTitle: cleanStr(b.title),
-    business: cleanStr(b.business), initials: cleanStr(b.initials), signedAt: now(),
+    id: crypto.randomUUID(), version: doc.version, docText: doc.text, docHash: doc.hash, signerName: cleanStr(b.name), signerTitle: party.title || null,
+    partyType: party.type, business: party.type === "company" ? party.legalName : party.tradeName || party.legalName, initials: cleanStr(b.initials), signedAt: now(),
   };
   await db(c).batch([
-    db(c).prepare(`INSERT INTO "ContractorSignature" (id, applicationId, version, docText, docHash, signerName, signerTitle, business, initials, ip, userAgent, signedAt) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`)
+    db(c).prepare(`INSERT INTO "ContractorSignature" (id, applicationId, version, docText, docHash, signerName, signerTitle, business, initials, ip, userAgent, signedAt, partyType) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`)
       .bind(sig.id, a.id, sig.version, sig.docText, sig.docHash, sig.signerName, sig.signerTitle, sig.business, sig.initials,
-        c.req.header("CF-Connecting-IP") || null, (c.req.header("User-Agent") || "").slice(0, 300), sig.signedAt),
+        c.req.header("CF-Connecting-IP") || null, (c.req.header("User-Agent") || "").slice(0, 300), sig.signedAt, sig.partyType),
     db(c).prepare(`UPDATE "ContractorApplication" SET status = 'SIGNED' WHERE id = ?`).bind(a.id),
   ]);
   sendLater(c, Promise.all([
@@ -200,7 +244,7 @@ mine.post("/sign", async (c) => {
 
 const copyOf = (s) => ({
   id: s.id, version: s.version, text: s.docText, hash: s.docHash, signerName: s.signerName, signerTitle: s.signerTitle,
-  business: s.business, initials: s.initials, signedAt: s.signedAt,
+  business: s.business, partyType: s.partyType, initials: s.initials, signedAt: s.signedAt,
   coName: s.coName || null, coTitle: s.coTitle || null, coSignedAt: s.coSignedAt || null,
 });
 const signatureFor = (c, id) => one(c, `SELECT * FROM "ContractorSignature" WHERE applicationId = ?`, id);
@@ -220,9 +264,18 @@ staff.use("*", requireAuth, requireRole("ADMIN"), requireActiveStaff, async (c, 
   await next(); c.header("Cache-Control", "no-store");
 });
 
+async function setupTables(c) {
+  await db(c).batch(CONTRACTOR_TABLES.map((t) => db(c).prepare(t)));
+  // Columns added after the first release.
+  for (const [table, col] of [["ContractorApplication", "party"], ["ContractorSignature", "partyType"]]) {
+    if (!(await one(c, `SELECT name FROM pragma_table_info('${table}') WHERE name = ?`, col))) await run(c, `ALTER TABLE "${table}" ADD COLUMN "${col}" TEXT`);
+  }
+}
+
 staff.get("/", async (c) => {
   const ready = await one(c, `SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'ContractorSignature'`);
   if (!ready) return c.json([]);
+  await setupTables(c);
   // ID checks left unfinished 90 days after the link expired: have Stripe erase them.
   if (c.env.STRIPE_IDENTITY_KEY) {
     const cut = new Date(Date.now() - 90 * 864e5).toISOString();
@@ -232,10 +285,10 @@ staff.get("/", async (c) => {
       await run(c, `UPDATE "ContractorApplication" SET stripeSessionId = NULL, idStatus = 'none', idName = NULL WHERE id = ?`, o.id);
     }
   }
-  const { results } = await db(c).prepare(`SELECT id, kind, name, business, phone, email, details, quizScore, quizPassed, status, idStatus, idName, viewedAt, createdAt,
+  const { results } = await db(c).prepare(`SELECT id, kind, name, business, phone, email, details, party, quizScore, quizPassed, status, idStatus, idName, viewedAt, createdAt,
     (SELECT coSignedAt FROM "ContractorSignature" s WHERE s.applicationId = "ContractorApplication".id) AS coSignedAt
     FROM "ContractorApplication" ORDER BY createdAt DESC`).all();
-  return c.json(results.map((a) => ({ ...a, details: JSON.parse(a.details), quizPassed: !!a.quizPassed })));
+  return c.json(results.map((a) => ({ ...a, details: JSON.parse(a.details), partyText: partyOf(a) ? describeParty(partyOf(a)) : null, party: undefined, quizPassed: !!a.quizPassed })));
 });
 
 staff.get("/agreement", async (c) => {
@@ -243,12 +296,31 @@ staff.get("/agreement", async (c) => {
   return c.json({ version: g ? g.version : 0, body: g ? g.body : "", idCheckReady: !!c.env.STRIPE_IDENTITY_KEY, emailReady: !!c.env.RESEND_API_KEY });
 });
 
+function bodyProblem(body) {
+  if (typeof body !== "string" || body.trim().length < 500 || body.length > 60000) return "Paste the full agreement text";
+  const left = body.match(/\[(?:contractor|start|end)[^\]]*\]/i) || body.match(/\{\{(?!(?:CONTRACTOR|START|END)\}\})[^}]*\}?\}?/);
+  if (left) return `Replace the blank ${left[0]} first`;
+  if (!body.includes("{{CONTRACTOR}}")) return "Put {{CONTRACTOR}} where the contractor's name belongs, so each agreement fills in by itself";
+  return null;
+}
+
+// Shows the owner how the text looks for a person and for a company. Saves nothing.
+staff.post("/agreement/preview", async (c) => {
+  const { body, type } = await c.req.json();
+  const problem = bodyProblem(body);
+  if (problem) return c.json({ error: problem }, 400);
+  const at = { street: "123 Sample St", city: "Pueblo", state: "Colorado", zip: "81003" };
+  const party = type === "company"
+    ? { ...at, type, legalName: "Sample Cleaning LLC", entity: "llc", formedIn: "Colorado", title: "Owner" }
+    : { ...at, type: "person", legalName: "Sample Person", tradeName: "Sample Cleaning" };
+  return c.json({ text: fill(body.trim(), party, new Date()), name: party.legalName });
+});
+
 staff.post("/agreement", async (c) => {
   const { body } = await c.req.json();
-  if (typeof body !== "string" || body.trim().length < 500 || body.length > 60000) return c.json({ error: "Paste the full agreement text" }, 400);
-  const left = body.match(/\[(?:contractor|start|end)[^\]]*\]/i);
-  if (left) return c.json({ error: `Replace the blank ${left[0]} first` }, 400);
-  await db(c).batch(CONTRACTOR_TABLES.map((t) => db(c).prepare(t)));
+  const problem = bodyProblem(body);
+  if (problem) return c.json({ error: problem }, 400);
+  await setupTables(c);
   const r = await run(c, `INSERT INTO "ContractorAgreement" (body, createdAt) VALUES (?, ?)`, body.trim(), now());
   return c.json({ version: r.meta.last_row_id }, 201);
 });
