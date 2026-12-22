@@ -10,6 +10,7 @@ import applicantRoutes from "./applicants.js";
 import cleanerRoutes from "./cleaners.js";
 import reviewRoutes from "./reviews.js";
 import reportRoutes from "./reports.js";
+import contractorRoutes, { staff as staffContractorRoutes } from "./contractors.js";
 
 const app = new Hono();
 
@@ -21,7 +22,7 @@ app.use("*", async (c, next) => {
     origin: (origin) => (allowedOrigins.includes(origin) ? origin : null),
     credentials: true,
     allowMethods: ["GET", "POST", "PATCH", "OPTIONS"],
-    allowHeaders: ["Content-Type", "Authorization", "X-Client"],
+    allowHeaders: ["Content-Type", "Authorization", "X-Client", "X-Contract-Token"],
     maxAge: 600,
   })(c, next);
 });
@@ -57,6 +58,8 @@ app.route("/api/staff/applicants", applicantRoutes);
 app.route("/api/staff/cleaners", cleanerRoutes);
 app.route("/api/reviews", reviewRoutes);
 app.route("/api/staff/reports", reportRoutes);
+app.route("/api/contractor", contractorRoutes);
+app.route("/api/staff/contractors", staffContractorRoutes);
 
 app.notFound((c) => c.json({ error: "Not found" }, 404));
 

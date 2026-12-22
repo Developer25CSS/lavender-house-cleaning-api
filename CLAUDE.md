@@ -12,6 +12,7 @@ Read this first every session. Add a rule here whenever the owner corrects the s
 - Hono router (`src/index.js`), Prisma with the D1 adapter, database `lavender-house-cleaning-db` (schema in `prisma/`).
 - Auth: JWT in an HTTP-only `token` cookie (`src/auth.js`, `src/middleware.js`). Roles: CUSTOMER, STAFF, ADMIN.
 - Routes: `/api/auth`, `/api/bookings`, `/api/quiz` + `/api/apply`, `/api/staff/applicants`, `/api/staff/cleaners`, `/api/reviews`, `/api/staff/reports`, `/health`.
+- Contractors: `src/contractors.js` (`/api/contractor`, `/api/staff/contractors`), raw D1 tables in `src/contractors-schema.js`, created when the owner first publishes the agreement. Flow: test, owner approval, Stripe Identity check, read and sign, owner countersigns. Needs the `STRIPE_IDENTITY_KEY` secret. The agreement text is confidential: it is saved from the dashboard into the database and never goes in this repo. Contractors must always be able to save or print it (C.R.S. 24-71.3-108).
 - Email: `src/email.js` sends through Resend when `RESEND_API_KEY` is set; otherwise sends are skipped. Planned move to Cloudflare Email Sending (Workers binding).
 
 ## Clients of this API
@@ -20,5 +21,5 @@ Read this first every session. Add a rule here whenever the owner corrects the s
 
 ## Business rules
 - Company name is always "Lavender House Cleaning".
-- Deposit is 50% of the estimate. Cleaners are 1099 contractors.
+- Deposit is 50% of the estimate. Cleaners are hired directly (Careers page) or contract with us as 1099 businesses (partner page).
 - Phone 442.588.0028 is being replaced; update `PHONE_DISPLAY` / `PHONE_TEL` in `src/email.js` when the new number arrives.

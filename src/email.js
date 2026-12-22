@@ -200,3 +200,47 @@ ${button(`${c.site}/staff/dashboard.html`, "Open Staff Dashboard")}`;
     text: rows.map(([k, v]) => `${k}: ${v}`).join("\n"),
   };
 }
+
+// ---------- 1099 contractors ----------
+
+export function contractorAlert(env, a) {
+  const c = cfg(env);
+  const body = `<p><strong>${esc(a.name)}</strong>${a.business ? ` (${esc(a.business)})` : ""} applied as a 1099 contractor and <strong>${a.passed ? "passed" : "did not pass"}</strong> the test.</p>
+<p>${esc(a.phone)}<br>${esc(a.email)}</p>
+${button(`${c.site}/staff/dashboard.html`, "Open Staff Dashboard")}`;
+  return { to: c.inbox, replyTo: a.email, subject: `New contractor applicant: ${a.name} - test ${a.passed ? "PASSED" : "not passed"}`,
+    html: layout("New contractor application", body, "Contractor alert from your website.", "Your website"),
+    text: `New contractor applicant: ${a.name}, ${a.business || "no business name"}, ${a.phone}, ${a.email}. Test ${a.passed ? "passed" : "not passed"}.` };
+}
+
+export function contractorApproved(env, a, token) {
+  const c = cfg(env);
+  // The token sits after "#", so browsers never send it to a web server.
+  const link = `${c.site}/contractor-agreement#${token}`;
+  const body = `<p>Hi ${esc(firstName(a.name))},</p>
+<p>You're approved for the next step in contracting with Lavender House Cleaning. Have your government ID ready, then open your private link to:</p>
+<ol style="padding-left:20px;"><li>Verify your ID with Stripe</li><li>Read the Independent Contractor Agreement</li><li>Sign it and save your copy</li></ol>
+${button(link, "Open My Private Link")}
+<p>The link is only for you and works for 7 days. Take your time with the agreement, and have your own lawyer read it if you wish.</p>`;
+  return { to: a.email, subject: "Your next step with Lavender House Cleaning", html: layout("You're approved for the next step", body, "You're receiving this because you applied to contract with us."),
+    text: `Hi ${firstName(a.name)}, you're approved for the next step. Verify your ID, then read and sign your agreement here (private, works for 7 days): ${link}` };
+}
+
+function signedText(s) {
+  return `${s.docText}\n\nSIGNED ELECTRONICALLY\nContractor: ${s.signerName}${s.signerTitle ? `, ${s.signerTitle}` : ""}\nBusiness: ${s.business}\nInitials on the Colorado notice: ${s.initials}\nSigned (UTC): ${s.signedAt}\n\nFor Lavender House Cleaning Inc: ${s.coName}, ${s.coTitle}\nSigned (UTC): ${s.coSignedAt}\n\nAgreement version: ${s.version}\nDocument fingerprint (SHA-256): ${s.docHash}`;
+}
+
+export function contractorComplete(env, a, s) {
+  const text = signedText(s);
+  return { to: a.email, subject: "Your signed agreement - Lavender House Cleaning",
+    html: layout("Your signed agreement", `<p>Hi ${esc(firstName(a.name))}, both sides have now signed. Please keep this copy for your records.</p><pre style="white-space:pre-wrap;font-family:Arial,Helvetica,sans-serif;font-size:14px;">${esc(text)}</pre>`, "You're receiving this because you signed an agreement with us."), text };
+}
+
+export function contractorSignedAlert(env, a, s) {
+  const c = cfg(env);
+  const body = `<p><strong>${esc(a.name)}</strong> (${esc(s.business)}) signed the contractor agreement. Open your dashboard to read it and add your signature.</p>
+${button(`${c.site}/staff/dashboard.html`, "Open Staff Dashboard")}`;
+  return { to: c.inbox, replyTo: a.email, subject: `Your signature is needed: contractor agreement, ${a.name}`,
+    html: layout("A contractor signed", body, "Contractor alert from your website.", "Your website"),
+    text: `${a.name} (${s.business}) signed the contractor agreement. Add your signature in the dashboard: ${c.site}/staff/dashboard.html` };
+}
