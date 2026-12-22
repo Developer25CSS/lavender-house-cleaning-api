@@ -221,9 +221,9 @@ export function contractorApproved(env, a, token) {
 <p>You're approved for the next step in contracting with Lavender House Cleaning. Have your government ID ready, then open your private link to:</p>
 <ol style="padding-left:20px;"><li>Verify your ID with Stripe</li><li>Read the Independent Contractor Agreement</li><li>Sign it and save your copy</li></ol>
 ${button(link, "Open My Private Link")}
-<p>The link is only for you and works for 7 days. Take your time with the agreement, and have your own lawyer read it if you wish.</p>`;
+<p>The link is only for you and works for 24 hours. If you need more time, or want your own lawyer to read the agreement first, reply and we'll send a new link.</p>`;
   return { to: a.email, subject: "Your next step with Lavender House Cleaning", html: layout("You're approved for the next step", body, "You're receiving this because you applied to contract with us."),
-    text: `Hi ${firstName(a.name)}, you're approved for the next step. Verify your ID, then read and sign your agreement here (private, works for 7 days): ${link}` };
+    text: `Hi ${firstName(a.name)}, you're approved for the next step. Verify your ID, then read and sign your agreement here (private, works for 24 hours): ${link}` };
 }
 
 function signedText(s) {

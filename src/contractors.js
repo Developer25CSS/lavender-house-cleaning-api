@@ -12,7 +12,7 @@ import { CONTRACTOR_TABLES } from "./contractors-schema.js";
 import { rateLimit, isEmail, okStr, cleanStr } from "./security.js";
 
 const PASS_THRESHOLD = 0.8;
-const LINK_DAYS = 7;
+const LINK_HOURS = 24; // owner's rule
 const TERM_DAYS = 365;
 
 const now = () => new Date().toISOString();
@@ -262,8 +262,9 @@ staff.post("/:id/approve", async (c) => {
   if (!a.quizPassed) return c.json({ error: "This applicant did not pass the test" }, 400);
   const token = newToken();
   await run(c, `UPDATE "ContractorApplication" SET status = CASE WHEN status = 'SIGNED' THEN 'SIGNED' ELSE 'APPROVED' END, tokenHash = ?, tokenExpires = ?, approvedAt = COALESCE(approvedAt, ?) WHERE id = ?`,
-    await sha256(token), new Date(Date.now() + LINK_DAYS * 864e5).toISOString(), now(), a.id);
-  const email = await sendEmail(c.env, contractorApproved(c.env, a, token));
+    await sha256(token), new Date(Date.now() + LINK_HOURS * 36e5).toISOString(), now(), a.id);
+  const sig = a.status === "SIGNED" ? await signatureFor(c, a.id) : null;
+  const email = await sendEmail(c.env, sig && sig.coSignedAt ? contractorComplete(c.env, a, sig) : contractorApproved(c.env, a, token));
   return c.json({ token, emailSent: email.sent });
 });
 
