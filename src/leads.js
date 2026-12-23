@@ -9,6 +9,7 @@
 import { Hono } from "hono";
 import { requireAuth, requireRole, requireActiveStaff } from "./middleware.js";
 import { rateLimit, isEmail, okStr, cleanStr } from "./security.js";
+import { contactProblem } from "./contact-check.js";
 import { sendEmail, sendLater, questionReceived, questionAlert, ownerReply, replyDraft } from "./email.js";
 import { tables as safetyTables } from "./safety.js";
 import { reviewTable } from "./client-reviews.js";
@@ -32,6 +33,8 @@ questions.post("/", rateLimit({ windowMs: 15 * 60 * 1000, max: 5 }), async (c) =
   if (!okStr(b.name, 100, true) || !isEmail(b.email) || !okStr(b.phone, 30) || !okStr(b.message, 2000, true) || (b.zip && !/^\d{5}$/.test(b.zip))) {
     return c.json({ error: "Please check your name, email, ZIP code and question" }, 400);
   }
+  const bad = await contactProblem(c.env, b, { phoneRequired: false });
+  if (bad) return c.json(bad, 422);
   await tables(c.env);
   const email = b.email.trim().toLowerCase(), hour = new Date(Date.now() - 36e5).toISOString();
   const n = await one(c.env, `SELECT COUNT(*) AS total, SUM(email = ?) AS mine FROM "ClientQuestion" WHERE createdAt > ?`, email, hour);

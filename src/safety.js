@@ -9,6 +9,7 @@ import { Hono } from "hono";
 import { requireAuth, requireRole, requireActiveStaff } from "./middleware.js";
 import { rateLimit } from "./security.js";
 import { stripe, stripeProblem, identityStatus, sha256, newToken, namesMatch } from "./identity.js";
+import { phoneLookupStatus } from "./contact-check.js";
 import { SAFETY_TABLES } from "./safety-schema.js";
 import { sendEmail, sendLater, idCheckAlert, idCheckLink, helpAlert, lateAlert } from "./email.js";
 
@@ -153,7 +154,7 @@ client.post("/in-person", async (c) => {
 // ---------- Owner ----------
 export const owner = new Hono();
 owner.use("*", requireAuth, requireRole("ADMIN"), requireActiveStaff);
-owner.get("/", async (c) => c.json({ ...(await identityStatus(c.env)), fullAccess: /^sk_/.test(c.env.STRIPE_IDENTITY_KEY || "") }));
+owner.get("/", async (c) => c.json({ ...(await identityStatus(c.env)), phoneLookup: await phoneLookupStatus(c.env), fullAccess: /^sk_/.test(c.env.STRIPE_IDENTITY_KEY || "") }));
 // The owner tries the real check on herself. Not tied to a booking; the images are erased once she sees the result.
 owner.post("/test", async (c) => {
   if (!c.env.STRIPE_IDENTITY_KEY) return c.json({ error: "off" }, 503);

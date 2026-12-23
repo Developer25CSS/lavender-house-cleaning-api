@@ -6,6 +6,7 @@ import { sendEmail, sendLater, bookingReceived, newBookingAlert, bookingApproved
 import { startSafety, safetyFor, safetyMap, crewChecks, giveCodes, ID_OK } from "./safety.js";
 import { requireAuth, requireRole, requireActiveStaff, secretKey, getToken, JWT_OPTS } from "./middleware.js";
 import { rateLimit, isEmail, okStr, cleanStr } from "./security.js";
+import { contactProblem } from "./contact-check.js";
 
 const app = new Hono();
 
@@ -43,6 +44,8 @@ app.post("/", bookingLimit, optionalAuth, async (c) => {
   if (!fieldsOk || (priceNum != null && (!Number.isFinite(priceNum) || priceNum < 0 || priceNum > 1000000))) {
     return c.json({ error: "Please check your booking details and try again" }, 400);
   }
+  const bad = await contactProblem(c.env, { phone, email });
+  if (bad) return c.json(bad, 422);
 
   const prisma = getPrisma(c.env);
   const user = c.get("user");

@@ -6,6 +6,7 @@
 import { Hono } from "hono";
 import { requireAuth, requireRole, requireActiveStaff } from "./middleware.js";
 import { rateLimit, isEmail, okStr, cleanStr } from "./security.js";
+import { contactProblem } from "./contact-check.js";
 import { sendEmail, sendLater, reviewAlert } from "./email.js";
 
 export const REASONS = {
@@ -31,6 +32,8 @@ pub.post("/", rateLimit({ windowMs: 15 * 60 * 1000, max: 5 }), async (c) => {
   const rating = Number(b.rating);
   if (!okStr(b.name, 80, true) || !okStr(b.town, 80) || !isEmail(b.email) || !Number.isInteger(rating) || rating < 1 || rating > 5 || !okStr(b.body, 1500, true) || b.body.trim().length < 10) return c.json({ error: "Please add your name, email, stars and a few words" }, 400);
   if (b.agree !== true) return c.json({ error: "Please confirm this is your own experience and we may publish it" }, 400);
+  const bad = await contactProblem(c.env, { email: b.email }, { phoneRequired: false });
+  if (bad) return c.json(bad, 422);
   await reviewTable(c.env);
   const email = b.email.trim().toLowerCase(), day = new Date(Date.now() - 864e5).toISOString();
   const [n] = await all(c.env, `SELECT COUNT(*) AS total, SUM(email = ?) AS mine FROM "ClientReview" WHERE createdAt > ?`, email, day);

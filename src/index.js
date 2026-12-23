@@ -14,6 +14,7 @@ import staffEmailRoutes from "./staff-email.js";
 import { client as verifyRoutes, owner as safetyRoutes, crew as crewRoutes, safetySweep } from "./safety.js";
 import { questions as questionRoutes, staff as leadRoutes, brief as briefRoutes } from "./leads.js";
 import { pub as clientReviewRoutes, staff as staffReviewRoutes } from "./client-reviews.js";
+import contactRoutes from "./contact-check.js";
 import contractorRoutes, { staff as staffContractorRoutes } from "./contractors.js";
 
 const app = new Hono();
@@ -63,6 +64,7 @@ app.route("/api/staff/cleaners", cleanerRoutes);
 app.route("/api/reviews", reviewRoutes);
 app.route("/api/staff/reports", reportRoutes);
 app.route("/api/staff/email", staffEmailRoutes);
+app.route("/api/check-contact", contactRoutes);
 app.route("/api/questions", questionRoutes);
 app.route("/api/staff/leads", leadRoutes);
 app.route("/api/brief", briefRoutes);

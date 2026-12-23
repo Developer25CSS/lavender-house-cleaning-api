@@ -14,6 +14,7 @@ import { signInviteToken } from "./auth.js";
 import { tables as safetyTables, contractorLogins } from "./safety.js";
 import { stripe, sha256, newToken, namesMatch } from "./identity.js";
 import { rateLimit, isEmail, okStr, cleanStr } from "./security.js";
+import { contactProblem } from "./contact-check.js";
 
 const PASS_THRESHOLD = 0.8;
 const LINK_HOURS = 24; // owner's rule
@@ -53,6 +54,8 @@ app.post("/apply", rateLimit({ windowMs: 15 * 60 * 1000, max: 5 }), async (c) =>
       !b.answers.every((a) => Number.isInteger(a) && a >= 0 && a < 20)) {
     return c.json({ error: "Missing or invalid application fields" }, 400);
   }
+  const bad = await contactProblem(c.env, b);
+  if (bad) return c.json(bad, 422);
   const email = b.email.trim().toLowerCase();
   if (await one(c, `SELECT id FROM "ContractorApplication" WHERE email = ?`, email)) {
     return c.json({ error: "An application from this email already exists" }, 409);

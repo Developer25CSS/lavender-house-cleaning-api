@@ -6,6 +6,7 @@ import { getPrisma } from "./prisma.js";
 import { sendEmail, sendLater, passwordReset } from "./email.js";
 import { requireAuth, requireActiveStaff, secretKey, passwordFingerprint, JWT_OPTS } from "./middleware.js";
 import { rateLimit, isEmail, okStr, cleanStr } from "./security.js";
+import { contactProblem } from "./contact-check.js";
 
 const app = new Hono();
 
@@ -66,6 +67,8 @@ app.post("/signup", signupLimit, async (c) => {
   if (!isEmail(email) || !okStr(name, 120, true) || !okStr(phone, 40)) {
     return c.json({ error: "Please check your name, email and phone" }, 400);
   }
+  const bad = await contactProblem(c.env, { phone, email }, { phoneRequired: false });
+  if (bad) return c.json(bad, 422);
   const pwErr = passwordProblem(password);
   if (pwErr) return c.json({ error: pwErr }, 400);
 

@@ -3,6 +3,7 @@ import { getPrisma } from "./prisma.js";
 import { sendEmail, sendLater, applicationReceived, newApplicationAlert } from "./email.js";
 import { readProfile, matchScore, saveProfile } from "./hiring.js";
 import { isEmail, okStr, cleanStr } from "./security.js";
+import { contactProblem } from "./contact-check.js";
 
 const app = new Hono();
 
@@ -51,6 +52,8 @@ app.post("/apply", rateLimit, async (c) => {
     return c.json({ error: "Missing or invalid application fields" }, 400);
   }
 
+  const bad = await contactProblem(c.env, { phone, email });
+  if (bad) return c.json(bad, 422);
   const { profile, error } = readProfile(rawProfile);
   if (error) return c.json({ error }, 400);
 
