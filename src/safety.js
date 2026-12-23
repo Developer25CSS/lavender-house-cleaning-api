@@ -8,7 +8,7 @@
 import { Hono } from "hono";
 import { requireAuth, requireRole, requireActiveStaff } from "./middleware.js";
 import { rateLimit } from "./security.js";
-import { stripe, sha256, newToken, namesMatch } from "./identity.js";
+import { stripe, stripeProblem, identityStatus, sha256, newToken, namesMatch } from "./identity.js";
 import { SAFETY_TABLES } from "./safety-schema.js";
 import { sendEmail, sendLater, idCheckAlert, idCheckLink, helpAlert, lateAlert } from "./email.js";
 
@@ -84,6 +84,8 @@ export async function safetyMap(env, forCrew) {
 // ---------- Client's private page ----------
 export const client = new Hono();
 client.use("*", async (c, next) => { await next(); c.header("Cache-Control", "no-store"); });
+// Is online ID checking working? Says nothing about any person.
+client.get("/status", rateLimit({ windowMs: 15 * 60 * 1000, max: 30 }), async (c) => c.json(await identityStatus(c.env)));
 client.use("*", rateLimit({ windowMs: 15 * 60 * 1000, max: 120 }), async (c, next) => {
   const t = c.req.header("X-Contract-Token") || "", bad = () => c.json({ error: "This link is invalid or has expired" }, 401);
   if (!/^[\w-]{40,60}$/.test(t)) return bad();
@@ -151,7 +153,24 @@ client.post("/in-person", async (c) => {
 // ---------- Owner ----------
 export const owner = new Hono();
 owner.use("*", requireAuth, requireRole("ADMIN"), requireActiveStaff);
-owner.get("/", (c) => c.json({ online: !!c.env.STRIPE_IDENTITY_KEY }));
+owner.get("/", async (c) => c.json({ ...(await identityStatus(c.env)), fullAccess: /^sk_/.test(c.env.STRIPE_IDENTITY_KEY || "") }));
+// The owner tries the real check on herself. Not tied to a booking; the images are erased once she sees the result.
+owner.post("/test", async (c) => {
+  if (!c.env.STRIPE_IDENTITY_KEY) return c.json({ error: "off" }, 503);
+  try {
+    const v = await stripe(c.env, "POST", "", { type: "document", "options[document][require_matching_selfie]": "true", "options[document][require_live_capture]": "true", "metadata[purpose]": "owner_test", return_url: `${siteUrl(c)}/staff/dashboard` });
+    return c.json({ id: v.id, url: v.url });
+  } catch (e) { return c.json({ error: stripeProblem(e) }, 502); }
+});
+owner.get("/test/:sid", async (c) => {
+  const sid = c.req.param("sid");
+  if (!/^vs_\w{1,80}$/.test(sid)) return c.json({ error: "Not found" }, 404);
+  const v = await stripe(c.env, "GET", `/${sid}?expand[]=verified_outputs`).catch(() => null);
+  if (!v || !v.metadata || v.metadata.purpose !== "owner_test") return c.json({ error: "Not found" }, 404);
+  const o = v.verified_outputs || {}, done = v.status === "verified";
+  if (done) sendLater(c, stripe(c.env, "POST", `/${sid}/redact`).catch(() => {}));
+  return c.json({ state: done ? "verified" : v.status === "processing" ? "processing" : v.last_error ? "retry" : "unfinished", name: done ? [o.first_name, o.last_name].filter(Boolean).join(" ") : null });
+});
 owner.post("/crew/:userId", async (c) => {
   const id = c.req.param("userId"), { idSeen, background } = await c.req.json();
   if (idSeen !== true || background !== true) return c.json({ error: "Confirm both the photo ID and the background check" }, 400);
