@@ -381,3 +381,10 @@ export function replyDraft(env, l) {
   parts.push(`${known ? "Next" : "After that"}, we'll confirm your date and approve the visit. What days and times work best for you?`);
   return { subject: pack ? "Your cleaning package" : "Your cleaning estimate", body: parts.join("\n\n") };
 }
+
+export function passwordReset(env, u, token) {
+  const c = cfg(env), link = `${c.site}/set-password#${encodeURIComponent(token)}`;
+  return { to: u.email, from: c.bookingFrom, replyTo: c.bookingInbox, subject: "Choose a new password - Lavender House Cleaning",
+    html: layout("Choose a new password", `<p>Hi ${esc(firstName(u.name))},</p><p>Someone asked for a new password for this email. If it was you, use the button below. The link works once, for 1 hour.</p>${button(link, "Choose a New Password")}<p>If it wasn't you, ignore this email and your password stays the same. Please don't forward it.</p>`, "You're receiving this because a password reset was requested for your account.", TEAM),
+    text: `Choose a new password here (works once, for 1 hour): ${link} If you didn't ask for this, ignore this email.` };
+}

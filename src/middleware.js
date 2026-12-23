@@ -41,6 +41,12 @@ export function requireRole(...roles) {
   };
 }
 
+// Short fingerprint of the saved password. Changing the password ends every older login and link.
+export async function passwordFingerprint(hash) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(hash || "")));
+  return Array.from(new Uint8Array(digest)).slice(0, 12).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 // Re-checks the DB so a just-terminated cleaner's still-valid JWT cookie
 // can't keep them logged in for up to 30 days after being fired.
 export async function requireActiveStaff(c, next) {
@@ -50,6 +56,7 @@ export async function requireActiveStaff(c, next) {
   if (!user || user.employmentStatus === "TERMINATED") {
     return c.json({ error: "Account no longer active" }, 403);
   }
+  if (jwtUser.sv !== (await passwordFingerprint(user.passwordHash))) return c.json({ error: "Please log in again" }, 401);
   c.set("user", user);
   await next();
 }

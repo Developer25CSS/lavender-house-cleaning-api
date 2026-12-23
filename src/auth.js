@@ -3,7 +3,8 @@ import { setCookie, deleteCookie } from "hono/cookie";
 import bcrypt from "bcryptjs";
 import { SignJWT, jwtVerify } from "jose";
 import { getPrisma } from "./prisma.js";
-import { requireAuth, requireActiveStaff, secretKey, JWT_OPTS } from "./middleware.js";
+import { sendEmail, sendLater, passwordReset } from "./email.js";
+import { requireAuth, requireActiveStaff, secretKey, passwordFingerprint, JWT_OPTS } from "./middleware.js";
 import { rateLimit, isEmail, okStr, cleanStr } from "./security.js";
 
 const app = new Hono();
@@ -27,7 +28,7 @@ function withAppToken(c, body, token) {
 }
 
 async function signToken(env, user) {
-  return new SignJWT({ id: user.id, email: user.email, name: user.name, role: user.role })
+  return new SignJWT({ id: user.id, email: user.email, name: user.name, role: user.role, sv: await passwordFingerprint(user.passwordHash) })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime("30d")
@@ -38,11 +39,6 @@ async function signToken(env, user) {
 // their own password, instead of the owner needing to run seed-staff per hire.
 // "pv" fingerprints the password hash at issue time, so the link stops
 // working the moment the password is set: each invite link is single-use.
-async function passwordFingerprint(hash) {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(hash || "")));
-  return Array.from(new Uint8Array(digest)).slice(0, 12).map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-
 export async function signInviteToken(env, userId, passwordHash, lasts = "7d") {
   return new SignJWT({ id: userId, purpose: "invite", pv: await passwordFingerprint(passwordHash) })
     .setProtectedHeader({ alg: "HS256" })
@@ -116,6 +112,27 @@ app.get("/me", requireAuth, requireActiveStaff, (c) => {
   // directly, it includes passwordHash. Whitelist what the client gets.
   const user = c.get("user");
   return c.json({ id: user.id, email: user.email, name: user.name, role: user.role });
+});
+
+// Emails a one-time link to choose a new password. The answer is always the same,
+// so nobody can use it to find out who has an account.
+const forgotLimit = rateLimit({ windowMs: 60 * 60 * 1000, max: 8 });
+const asked = new Map(); // email -> times, so one inbox can't be flooded
+app.post("/forgot", forgotLimit, async (c) => {
+  const { email } = await c.req.json();
+  if (!isEmail(email)) return c.json({ error: "Please enter a valid email" }, 400);
+  const to = email.trim().toLowerCase(), hour = Date.now() - 36e5;
+  const times = (asked.get(to) || []).filter((t) => t > hour);
+  if (times.length < 3) {
+    if (asked.size > 5000) asked.clear();
+    asked.set(to, [...times, Date.now()]);
+    sendLater(c, (async () => {
+      const user = await getPrisma(c.env).user.findUnique({ where: { email: to } });
+      if (!user || user.employmentStatus === "TERMINATED") return;
+      await sendEmail(c.env, passwordReset(c.env, user, await signInviteToken(c.env, user.id, user.passwordHash, "1h")));
+    })().catch((e) => console.error("[password reset]", e && e.name)));
+  }
+  return c.json({ ok: true });
 });
 
 // Consumes an invite token (issued when staff marks an applicant HIRED) so a
