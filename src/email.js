@@ -193,23 +193,28 @@ export function notSelected(env, a) {
 
 // ---------- Customer bookings ----------
 
-export function bookingReceived(env, b) {
+export function bookingReceived(env, b, safety) {
   const c = cfg(env);
   const rows = [["Service", b.service], ["Home size", b.homeSize], ["Area", b.area], ["Extras", b.addons || "None"]].map(([k, v]) => [k, plain(v, 300)]);
   const pack = /^package/i.test(b.service || "");
   const phone = plain(b.phone, 25).replace(/[^\d+().\s-]/g, "");
+  const known = safety && ["verified", "in_person"].includes(safety.idStatus);
+  const link = safety && !known ? `${c.site}/verify#${safety.token}` : null;
+  const idHtml = known ? "<p>Your ID check from a past visit still counts, so there is nothing to repeat.</p>" : link
+    ? `<p><strong>One step first: your ID check.</strong> We confirm every client and every cleaner before a visit is approved, so everyone is safe. Have a government photo ID ready. It takes a few minutes.</p>
+${button(link, "Verify My ID")}<p style="font-size:14px;color:#5a5272;">This private link is only for you and works for 14 days. You can also ask us to check your ID in person or on a video call.</p>` : "";
   const next = pack ? "confirm your dates and your package price" : "confirm your date, time and flat-rate price";
   const body = `<p>Hi ${esc(firstName(b.name))},</p>
 <p>Thank you for choosing Lavender House Cleaning! We've received your cleaning request.</p>
 <table cellpadding="6" style="border-collapse:collapse;font-size:15px;margin:8px 0 12px;">${rows.map(([k, v]) => `<tr><td><strong>${k}</strong></td><td>${esc(v)}</td></tr>`).join("")}</table>
-<p><strong>What happens next:</strong> we'll call or text you at ${esc(phone)} to ${next}.</p>
+${idHtml}<p><strong>${link ? "Then" : "What happens next"}:</strong> we'll call or text you at ${esc(phone)} to ${next}.</p>
 ${button(`${c.site}/packet`, "See My Cleaning Packet")}
 <p>Your packet covers how to get ready, our room-by-room checklist and how we work together.</p>`;
   return {
     to: b.email, from: c.bookingFrom, replyTo: c.bookingInbox,
     subject: "We received your cleaning request — Lavender House Cleaning",
     html: layout("Request received", body, "You're receiving this because you requested a cleaning.", "The Lavender House Cleaning Team"),
-    text: `Hi ${firstName(b.name)}, thank you for choosing Lavender House Cleaning! We received your request (${rows.slice(0, 3).map((r) => r[1]).join(", ")}). We'll call or text you at ${phone} to ${next}. How to get ready: ${c.site}/packet Questions: ${PHONE_DISPLAY}.`,
+    text: `Hi ${firstName(b.name)}, thank you for choosing Lavender House Cleaning! We received your request (${rows.slice(0, 3).map((r) => r[1]).join(", ")}). We'll call or text you at ${phone} to ${next}. ${link ? `First, verify your ID (private link, works for 14 days): ${link} ` : ""}How to get ready: ${c.site}/packet Questions: ${PHONE_DISPLAY}.`,
   };
 }
 
@@ -268,4 +273,52 @@ ${button(`${c.site}/staff/dashboard.html`, "Open Staff Dashboard")}`;
   return { to: c.inbox, replyTo: a.email, subject: `Your signature is needed: contractor agreement, ${a.name}`,
     html: layout("A contractor signed", body, "Contractor alert from your website.", "Your website"),
     text: `${a.name} (${s.business}) signed the contractor agreement. Add your signature in the dashboard: ${c.site}/staff/dashboard.html` };
+}
+
+// ---------- ID checks and crew safety ----------
+
+const CLIENT_FOOT = "You're receiving this because you requested a cleaning.", TEAM = "The Lavender House Cleaning Team";
+
+export function bookingApproved(env, b, s) {
+  const c = cfg(env);
+  const body = `<p>Hi ${esc(firstName(b.name))},</p>
+<p>Your visit is approved. We'll call or text you with any changes to your date and time.</p>
+<p><strong>Your door codes</strong></p>
+<table cellpadding="8" style="border-collapse:collapse;font-size:16px;margin:0 0 12px;">
+<tr><td>Your cleaner will say</td><td style="font-size:24px;font-weight:bold;letter-spacing:3px;">${esc(s.crewCode)}</td></tr>
+<tr><td>You answer with</td><td style="font-size:24px;font-weight:bold;letter-spacing:3px;">${esc(s.clientCode)}</td></tr></table>
+<p>Wait to hear your cleaner's code before you open the door or share yours. If it doesn't match, keep the door closed and call us.</p>
+<p>Please don't forward this email or share your codes with anyone else.</p>`;
+  return { to: b.email, from: c.bookingFrom, replyTo: c.bookingInbox, subject: "Your cleaning is approved: your door codes",
+    html: layout("Your visit is approved", body, CLIENT_FOOT, TEAM),
+    text: `Hi ${firstName(b.name)}, your visit is approved. At the door your cleaner will say ${s.crewCode}. You answer with ${s.clientCode}. If the cleaner's code doesn't match, keep the door closed and call ${PHONE_DISPLAY}.` };
+}
+
+export function idCheckLink(env, b, token) {
+  const c = cfg(env), link = `${c.site}/verify#${token}`;
+  return { to: b.email, from: c.bookingFrom, replyTo: c.bookingInbox, subject: "Your private ID check link - Lavender House Cleaning",
+    html: layout("Your ID check", `<p>Hi ${esc(firstName(b.name))},</p><p>We confirm every client and every cleaner before a visit is approved. Have a government photo ID ready, then open your private link.</p>${button(link, "Verify My ID")}<p>It works for 14 days. You can also ask us to check your ID in person or on a video call.</p>`, CLIENT_FOOT, TEAM),
+    text: `Hi ${firstName(b.name)}, please verify your ID before your visit (private link, works for 14 days): ${link}` };
+}
+
+const ID_NEWS = { verified: ["ID verified", "passed the ID check. You can approve the visit."], review: ["Please review an ID name", "passed the ID check, but the name on the ID is different from the booking. Compare them, then decide."], asked: ["In-person ID check requested", "would like an in-person or video ID check. Please call or text to set it up."] };
+export function idCheckAlert(env, s, what) {
+  const c = cfg(env), [title, words] = ID_NEWS[what];
+  return { to: c.bookingInbox, from: c.bookingFrom, subject: `${title}: ${s.name}`,
+    html: layout(title, `<p><strong>${esc(s.name)}</strong> ${words}</p>${button(`${c.site}/staff/dashboard`, "Open Staff Dashboard")}`, "Safety alert from your website.", "Your website"),
+    text: `${s.name} ${words} ${c.site}/staff/dashboard` };
+}
+
+const visitRows = (rows) => `<table cellpadding="6" style="border-collapse:collapse;font-size:16px;">${rows.map(([k, v]) => `<tr><td valign="top"><strong>${k}</strong></td><td>${esc(v || "Not given")}</td></tr>`).join("")}</table>`;
+export function helpAlert(env, s, user) {
+  const c = cfg(env), rows = [["Cleaner", user.name], ["Cleaner's phone", user.phone], ["Client", s.name], ["Client's phone", s.phone], ["Area", s.area]];
+  return { to: c.bookingInbox, from: c.bookingFrom, subject: `URGENT: ${user.name} needs help at a visit`,
+    html: layout("A cleaner needs help now", `<p><strong>Call the cleaner now.</strong> If you can't reach them, call 911 and give them the address in the booking.</p>${visitRows(rows)}${button(`${c.site}/staff/dashboard`, "Open the Visit")}`, "Safety alert from your website.", "Your website"),
+    text: `URGENT. Call now. ${rows.map(([k, v]) => `${k}: ${v || "Not given"}`).join(". ")}` };
+}
+export function lateAlert(env, v, hours) {
+  const c = cfg(env), rows = [["Cleaner", v.cleaner], ["Cleaner's phone", v.cleanerPhone], ["Client", v.name], ["Client's phone", v.phone], ["Area", v.area]];
+  return { to: c.bookingInbox, from: c.bookingFrom, subject: `Check on ${v.cleaner || "your cleaner"}: no check-out yet`,
+    html: layout("No check-out yet", `<p>It has been more than ${hours} hours since check-in. Please call the cleaner to make sure all is well.</p>${visitRows(rows)}${button(`${c.site}/staff/dashboard`, "Open the Visit")}`, "Safety alert from your website.", "Your website"),
+    text: `No check-out after ${hours} hours. ${rows.map(([k, v2]) => `${k}: ${v2 || "Not given"}`).join(". ")}` };
 }

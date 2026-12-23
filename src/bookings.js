@@ -2,7 +2,8 @@ import { Hono } from "hono";
 import { getCookie } from "hono/cookie";
 import { jwtVerify } from "jose";
 import { getPrisma } from "./prisma.js";
-import { sendEmail, sendLater, bookingReceived, newBookingAlert } from "./email.js";
+import { sendEmail, sendLater, bookingReceived, newBookingAlert, bookingApproved } from "./email.js";
+import { startSafety, safetyFor, safetyMap, crewChecks, giveCodes, ID_OK } from "./safety.js";
 import { requireAuth, requireRole, requireActiveStaff, secretKey, getToken, JWT_OPTS } from "./middleware.js";
 import { rateLimit, isEmail, okStr, cleanStr } from "./security.js";
 
@@ -74,20 +75,26 @@ app.post("/", bookingLimit, optionalAuth, async (c) => {
     },
   });
 
+  // The ID check starts with the booking. If this ever fails the booking is still
+  // kept, and it can't be approved until the owner sends a new ID link.
+  let safety = null;
+  try { safety = await startSafety(c.env, booking); } catch (e) { console.error("[safety] record not made", e && e.message); }
+
   sendLater(c, Promise.all([
-    sendEmail(c.env, bookingReceived(c.env, booking)),
+    sendEmail(c.env, bookingReceived(c.env, booking, safety)),
     sendEmail(c.env, newBookingAlert(c.env, booking)),
   ]));
 
-  return c.json(booking, 201);
+  return c.json({ ...booking, verifyToken: safety ? safety.token : null, idStatus: safety ? safety.idStatus : "none" }, 201);
 });
 
 app.get("/", requireAuth, requireActiveStaff, async (c) => {
   const prisma = getPrisma(c.env);
   const user = c.get("user");
-  const isStaff = user.role === "STAFF" || user.role === "ADMIN";
+  const isOwner = user.role === "ADMIN", isCrew = user.role === "STAFF";
   const bookings = await prisma.booking.findMany({
-    where: isStaff ? {} : { userId: user.id },
+    // Crew see only visits given to them that the owner has approved.
+    where: isOwner ? {} : isCrew ? { assignedCleanerId: user.id, status: { in: ["CONFIRMED", "COMPLETED"] } } : { userId: user.id },
     orderBy: { createdAt: "desc" },
     include: {
       assignedCleaner: { select: CLEANER_SELECT },
@@ -95,10 +102,20 @@ app.get("/", requireAuth, requireActiveStaff, async (c) => {
       review: true,
     },
   });
-  return c.json(bookings);
+  if (!isOwner && !isCrew) return c.json(bookings);
+  const safety = await safetyMap(c.env, isCrew);
+  return c.json(bookings.map((b) => {
+    if (isOwner) return { ...b, safety: safety[b.id] || { idStatus: "none" } };
+    // Crew: what the job needs. Contact and entry details go away when it is finished.
+    const open = b.status === "CONFIRMED";
+    return { id: b.id, createdAt: b.createdAt, name: b.name, service: b.service, homeSize: b.homeSize, area: b.area, addons: b.addons, status: b.status,
+      phone: open ? b.phone : null, notes: open ? b.notes : null, assignedCleaner: b.assignedCleaner, safety: safety[b.id] || {} };
+  }));
 });
 
-app.patch("/:id", requireAuth, requireRole("STAFF", "ADMIN"), requireActiveStaff, async (c) => {
+const NOT_CHECKED = "This client's ID is not checked yet. Check it first, then approve the visit.";
+
+app.patch("/:id", requireAuth, requireRole("ADMIN"), requireActiveStaff, async (c) => {
   const { status } = await c.req.json();
   const allowed = ["PENDING", "CONFIRMED", "COMPLETED", "CANCELLED"];
   if (!allowed.includes(status)) {
@@ -106,25 +123,40 @@ app.patch("/:id", requireAuth, requireRole("STAFF", "ADMIN"), requireActiveStaff
   }
 
   const prisma = getPrisma(c.env);
+  const id = c.req.param("id");
+  if (status === "CONFIRMED" || status === "COMPLETED") {
+    const s = await safetyFor(c.env, id);
+    if (!s || !ID_OK.includes(s.idStatus)) return c.json({ error: NOT_CHECKED }, 409);
+  }
   try {
+    const before = await prisma.booking.findUnique({ where: { id } });
     const booking = await prisma.booking.update({
-      where: { id: c.req.param("id") },
+      where: { id },
       data: { status },
     });
+    if (status === "CONFIRMED" && before.status !== "CONFIRMED") {
+      const s = await giveCodes(c.env, id);
+      sendLater(c, sendEmail(c.env, bookingApproved(c.env, booking, s)));
+    }
     return c.json(booking);
   } catch {
     return c.json({ error: "Booking not found" }, 404);
   }
 });
 
-app.patch("/:id/assign-cleaner", requireAuth, requireRole("STAFF", "ADMIN"), requireActiveStaff, async (c) => {
+app.patch("/:id/assign-cleaner", requireAuth, requireRole("ADMIN"), requireActiveStaff, async (c) => {
   const { cleanerId } = await c.req.json();
   const prisma = getPrisma(c.env);
 
   if (cleanerId) {
+    const s = await safetyFor(c.env, c.req.param("id"));
+    if (!s || !ID_OK.includes(s.idStatus)) return c.json({ error: NOT_CHECKED }, 409);
     const cleaner = await prisma.user.findUnique({ where: { id: cleanerId } });
     if (!cleaner || !["STAFF", "ADMIN"].includes(cleaner.role) || cleaner.employmentStatus !== "ACTIVE") {
       return c.json({ error: "cleanerId must be an active staff member" }, 400);
+    }
+    if (cleaner.role === "STAFF" && !(await crewChecks(c.env))[cleaner.id]) {
+      return c.json({ error: `${cleaner.name} is not cleared yet. On the Cleaners tab, record their photo ID and background check first.` }, 409);
     }
   }
 

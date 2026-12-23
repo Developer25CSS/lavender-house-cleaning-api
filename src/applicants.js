@@ -7,7 +7,7 @@ import { sendEmail, sendLater, welcomeNewHire, notSelected } from "./email.js";
 
 const app = new Hono();
 
-app.use("*", requireAuth, requireRole("STAFF", "ADMIN"), requireActiveStaff);
+app.use("*", requireAuth, requireRole("ADMIN"), requireActiveStaff);
 
 app.get("/", async (c) => {
   const prisma = getPrisma(c.env);

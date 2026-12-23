@@ -1,12 +1,13 @@
 import { Hono } from "hono";
 import { getPrisma } from "./prisma.js";
+import { crewChecks } from "./safety.js";
 import { requireAuth, requireRole, requireActiveStaff } from "./middleware.js";
 
 const app = new Hono();
 
 const MIN_REVIEWS_TO_FLAG = 3;
 
-app.use("*", requireAuth, requireRole("STAFF", "ADMIN"), requireActiveStaff);
+app.use("*", requireAuth, requireRole("ADMIN"), requireActiveStaff);
 
 app.get("/", async (c) => {
   const prisma = getPrisma(c.env);
@@ -24,6 +25,7 @@ app.get("/", async (c) => {
     },
   });
 
+  const checks = await crewChecks(c.env);
   const withRating = cleaners.map((cl) => {
     const count = cl.reviewsReceived.length;
     const avg = count ? cl.reviewsReceived.reduce((sum, r) => sum + r.rating, 0) / count : null;
@@ -34,6 +36,7 @@ app.get("/", async (c) => {
       role: cl.role,
       payTrack: cl.payTrack,
       employmentStatus: cl.employmentStatus,
+      checkedAt: checks[cl.id] || null,
       reviewCount: count,
       avgRating: avg,
       flagged: avg !== null && count >= MIN_REVIEWS_TO_FLAG && avg < 4.0,

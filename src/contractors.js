@@ -9,6 +9,7 @@ import { getPrisma } from "./prisma.js";
 import { requireAuth, requireRole, requireActiveStaff } from "./middleware.js";
 import { sendEmail, sendLater, contractorAlert, contractorApproved, contractorSignedAlert, contractorComplete } from "./email.js";
 import { CONTRACTOR_TABLES } from "./contractors-schema.js";
+import { stripe, sha256, newToken, namesMatch } from "./identity.js";
 import { rateLimit, isEmail, okStr, cleanStr } from "./security.js";
 
 const PASS_THRESHOLD = 0.8;
@@ -20,32 +21,8 @@ const db = (c) => c.env.DB;
 const one = (c, sql, ...a) => db(c).prepare(sql).bind(...a).first();
 const run = (c, sql, ...a) => db(c).prepare(sql).bind(...a).run();
 
-async function sha256(s) {
-  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
-  return Array.from(new Uint8Array(d)).map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-function newToken() {
-  const b = crypto.getRandomValues(new Uint8Array(32));
-  return btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-const nameParts = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().split(/[^a-z]+/).filter(Boolean);
-// First and last name on the ID must both appear in the name given.
-export function namesMatch(a, b) {
-  const x = nameParts(a), y = nameParts(b);
-  return x.length > 1 && y.length > 1 && x[0] === y[0] && x[x.length - 1] === y[y.length - 1];
-}
 const denver = (d) => new Intl.DateTimeFormat("en-US", { timeZone: "America/Denver", dateStyle: "long" }).format(d);
 
-async function stripe(env, method, path, params) {
-  const res = await fetch((env.STRIPE_API_BASE || "https://api.stripe.com") + "/v1/identity/verification_sessions" + path, {
-    method,
-    headers: { Authorization: `Bearer ${env.STRIPE_IDENTITY_KEY}`, "Content-Type": "application/x-www-form-urlencoded" },
-    body: params ? new URLSearchParams(params).toString() : undefined,
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) { console.error("[stripe identity]", res.status, data.error && data.error.code); throw new Error("stripe"); }
-  return data;
-}
 // Ask Stripe to erase the ID images and selfie once they are no longer needed.
 const redact = (env, id) => (id ? stripe(env, "POST", `/${encodeURIComponent(id)}/redact`).catch(() => {}) : Promise.resolve());
 

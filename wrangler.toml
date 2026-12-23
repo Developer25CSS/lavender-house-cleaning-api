@@ -19,6 +19,11 @@ HIRING_INBOX = "newhire@lavenderhousecleaning.company"
 BOOKINGS_FROM = "Lavender House Cleaning <info@lavenderhousecleaning.company>"
 BOOKINGS_INBOX = "info@lavenderhousecleaning.company"
 SITE_URL = "https://www.lavenderhousecleaning.company"
+VISIT_ALERT_HOURS = "4"
 SMTP_HOST = "smtp.ionos.com"
 SMTP_PORT = "465"
 # INFO_MAIL_PASSWORD and NEWHIRE_MAIL_PASSWORD are secrets. The owner adds them in Cloudflare; they never go in this file.
+
+# Every 10 minutes: alert the owner about missed check-outs (src/safety.js).
+[triggers]
+crons = ["*/10 * * * *"]

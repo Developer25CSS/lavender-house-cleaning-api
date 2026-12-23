@@ -11,6 +11,7 @@ import cleanerRoutes from "./cleaners.js";
 import reviewRoutes from "./reviews.js";
 import reportRoutes from "./reports.js";
 import staffEmailRoutes from "./staff-email.js";
+import { client as verifyRoutes, owner as safetyRoutes, crew as crewRoutes, safetySweep } from "./safety.js";
 import contractorRoutes, { staff as staffContractorRoutes } from "./contractors.js";
 
 const app = new Hono();
@@ -60,6 +61,9 @@ app.route("/api/staff/cleaners", cleanerRoutes);
 app.route("/api/reviews", reviewRoutes);
 app.route("/api/staff/reports", reportRoutes);
 app.route("/api/staff/email", staffEmailRoutes);
+app.route("/api/verify", verifyRoutes);
+app.route("/api/staff/safety", safetyRoutes);
+app.route("/api/crew", crewRoutes);
 app.route("/api/contractor", contractorRoutes);
 app.route("/api/staff/contractors", staffContractorRoutes);
 
@@ -70,4 +74,8 @@ app.onError((err, c) => {
   return c.json({ error: "Server error" }, 500);
 });
 
-export default app;
+export default {
+  fetch: app.fetch,
+  // Every 10 minutes: missed check-outs, and erasing old ID checks at Stripe.
+  scheduled(event, env, ctx) { ctx.waitUntil(safetySweep(env).catch((e) => console.error("[safety sweep]", e && e.message))); },
+};

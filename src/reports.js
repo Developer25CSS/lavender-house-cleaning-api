@@ -4,7 +4,7 @@ import { requireAuth, requireRole, requireActiveStaff } from "./middleware.js";
 
 const app = new Hono();
 
-app.use("*", requireAuth, requireRole("STAFF", "ADMIN"), requireActiveStaff);
+app.use("*", requireAuth, requireRole("ADMIN"), requireActiveStaff);
 
 const MINIMUM_HOURS = 2; // matches the site's stated 2-hour minimum per booking
 
