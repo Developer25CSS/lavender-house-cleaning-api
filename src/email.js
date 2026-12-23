@@ -266,6 +266,20 @@ export function contractorComplete(env, a, s) {
     html: layout("Your signed agreement", `<p>Hi ${esc(firstName(a.name))}, both sides have now signed. Please keep this copy for your records.</p><pre style="white-space:pre-wrap;font-family:Arial,Helvetica,sans-serif;font-size:14px;">${esc(text)}</pre>`, "You're receiving this because you signed an agreement with us."), text };
 }
 
+export function contractorLogin(env, u, token) {
+  const c = cfg(env), link = `${c.site}/set-password#${encodeURIComponent(token)}`;
+  const body = `<p>Hi ${esc(firstName(u.name))},</p>
+<p>Your agreement is signed by both sides, so your contractor login is ready. Choose your password with the button below. The link works for 7 days.</p>
+${button(link, "Set My Password")}
+<p><strong>What your login does</strong></p>
+<ul style="padding-left:20px;"><li>Shows the visits you have agreed to, once they are approved</li><li>Gives you the door code for each visit</li><li>Lets you check in, check out and alert our office if you need help</li></ul>
+<p>Visits appear after our office has your background check on file. Next time, log in at <a href="${c.site}/staff/login">${c.site.replace(/^https?:\/\//, "")}/staff/login</a> with ${esc(u.email)}.</p>
+<p>Please keep your login to yourself. Anyone else who will enter a client's home needs to be cleared by our office first.</p>`;
+  return { to: u.email, subject: "Your contractor login - Lavender House Cleaning",
+    html: layout("Your login is ready", body, "You're receiving this because you signed an agreement with us."),
+    text: `Hi ${firstName(u.name)}, your contractor login is ready. Set your password here (private, works for 7 days): ${link}` };
+}
+
 export function contractorSignedAlert(env, a, s) {
   const c = cfg(env);
   const body = `<p><strong>${esc(a.name)}</strong> (${esc(s.business)}) signed the contractor agreement. Open your dashboard to read it and add your signature.</p>

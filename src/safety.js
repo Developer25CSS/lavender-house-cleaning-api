@@ -57,6 +57,11 @@ export async function crewChecks(env) {
   return Object.fromEntries((await all(env, `SELECT userId, checkedAt FROM "CrewCheck"`)).map((r) => [r.userId, r.checkedAt]));
 }
 
+export async function contractorLogins(env) {
+  await tables(env);
+  return all(env, `SELECT l.userId, l.applicationId, l.firstHash, u.email, u.passwordHash, u.employmentStatus FROM "ContractorLogin" l JOIN "User" u ON u.id = l.userId`);
+}
+
 // Door codes are made when the owner approves the visit.
 export async function giveCodes(env, id) {
   const clientCode = code4(); let crewCode = code4(); while (crewCode === clientCode) crewCode = code4();

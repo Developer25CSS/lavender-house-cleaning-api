@@ -7,8 +7,11 @@
 import { Hono } from "hono";
 import { getPrisma } from "./prisma.js";
 import { requireAuth, requireRole, requireActiveStaff } from "./middleware.js";
-import { sendEmail, sendLater, contractorAlert, contractorApproved, contractorSignedAlert, contractorComplete } from "./email.js";
+import { sendEmail, sendLater, contractorAlert, contractorApproved, contractorSignedAlert, contractorComplete, contractorLogin } from "./email.js";
 import { CONTRACTOR_TABLES } from "./contractors-schema.js";
+import bcrypt from "bcryptjs";
+import { signInviteToken } from "./auth.js";
+import { tables as safetyTables, contractorLogins } from "./safety.js";
 import { stripe, sha256, newToken, namesMatch } from "./identity.js";
 import { rateLimit, isEmail, okStr, cleanStr } from "./security.js";
 
@@ -265,7 +268,9 @@ staff.get("/", async (c) => {
   const { results } = await db(c).prepare(`SELECT id, kind, name, business, phone, email, details, party, quizScore, quizPassed, status, idStatus, idName, viewedAt, createdAt,
     (SELECT coSignedAt FROM "ContractorSignature" s WHERE s.applicationId = "ContractorApplication".id) AS coSignedAt
     FROM "ContractorApplication" ORDER BY createdAt DESC`).all();
-  return c.json(results.map((a) => ({ ...a, details: JSON.parse(a.details), partyText: partyOf(a) ? describeParty(partyOf(a)) : null, party: undefined, quizPassed: !!a.quizPassed })));
+  const logins = Object.fromEntries((await contractorLogins(c.env)).map((l) => [l.applicationId, l]));
+  const login = (l) => l ? { email: l.email, ready: l.passwordHash !== l.firstHash, ended: l.employmentStatus === "TERMINATED" } : null;
+  return c.json(results.map((a) => ({ ...a, login: login(logins[a.id]), details: JSON.parse(a.details), partyText: partyOf(a) ? describeParty(partyOf(a)) : null, party: undefined, quizPassed: !!a.quizPassed })));
 });
 
 staff.get("/agreement", async (c) => {
@@ -334,6 +339,40 @@ staff.post("/:id/accept-id", async (c) => {
   return c.json({ ok: true });
 });
 
+// A contractor's cleaner login. Made only after both sides have signed. The contractor
+// sets their own password; they still get no visits until the owner clears them.
+async function giveLogin(c, a, email) {
+  const sig = await signatureFor(c, a.id);
+  if (!sig || !sig.coSignedAt) return { error: "Both sides need to sign the agreement first", code: 409 };
+  await safetyTables(c.env);
+  const prisma = getPrisma(c.env);
+  const row = await one(c, `SELECT userId FROM "ContractorLogin" WHERE applicationId = ?`, a.id);
+  let user = row ? await prisma.user.findUnique({ where: { id: row.userId } }) : null;
+  if (user && user.employmentStatus === "TERMINATED") return { error: "This contractor's access has ended. Set them to Active on the Cleaners tab first.", code: 409 };
+  if (!user) {
+    // Never turn an account someone else may have opened into a cleaner login.
+    if (await prisma.user.findUnique({ where: { email } })) return { error: "That email already has an account here. Ask the contractor for a different email for their login.", code: 409, emailTaken: true };
+    const firstHash = await bcrypt.hash(crypto.randomUUID(), 10);
+    user = await prisma.user.create({ data: { email, name: a.name, phone: a.phone, passwordHash: firstHash, role: "STAFF", employmentStatus: "ACTIVE" } });
+    try {
+      await run(c, `INSERT INTO "ContractorLogin" (userId, applicationId, firstHash, createdAt) VALUES (?,?,?,?)`, user.id, a.id, firstHash, now());
+    } catch (e) {
+      await prisma.user.delete({ where: { id: user.id } });
+      return { error: "Their login is already being made. Reload the page.", code: 409 };
+    }
+  }
+  const inviteToken = await signInviteToken(c.env, user.id, user.passwordHash);
+  const mail = await sendEmail(c.env, contractorLogin(c.env, user, inviteToken));
+  return { inviteToken, email: user.email, emailSent: mail.sent };
+}
+staff.post("/:id/login", async (c) => {
+  const a = await find(c), given = (await c.req.json()).email;
+  if (!a) return c.json({ error: "Applicant not found" }, 404);
+  if (given !== undefined && !isEmail(given)) return c.json({ error: "Enter a valid email" }, 400);
+  const { code, ...out } = await giveLogin(c, a, String(given || a.email).trim().toLowerCase());
+  return c.json(out, code || 200);
+});
+
 // Colorado's contractor notice must be signed by both sides, so the owner countersigns.
 staff.post("/:id/countersign", async (c) => {
   const { name, title, agree } = await c.req.json();
@@ -343,8 +382,13 @@ staff.post("/:id/countersign", async (c) => {
   if (s.coSignedAt) return c.json({ error: "Already signed" }, 409);
   Object.assign(s, { coName: cleanStr(name), coTitle: cleanStr(title), coSignedAt: now() });
   await run(c, `UPDATE "ContractorSignature" SET coName = ?, coTitle = ?, coSignedAt = ? WHERE id = ?`, s.coName, s.coTitle, s.coSignedAt, s.id);
-  sendLater(c, sendEmail(c.env, contractorComplete(c.env, await find(c), s)));
-  return c.json(copyOf(s));
+  const a = await find(c);
+  sendLater(c, sendEmail(c.env, contractorComplete(c.env, a, s)));
+  // The signature is already saved, so a login problem can never undo it.
+  let login;
+  try { login = await giveLogin(c, a, a.email.trim().toLowerCase()); }
+  catch (e) { console.error("[contractor login]", e && e.name); login = { error: "The login could not be made. Use Send Login on their card." }; }
+  return c.json({ ...copyOf(s), login });
 });
 
 staff.get("/:id/copy", async (c) => {

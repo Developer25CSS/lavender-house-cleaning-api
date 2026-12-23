@@ -1,5 +1,7 @@
-// Client ID checks and crew safety. Two new tables; nothing existing is changed.
+// Client ID checks and crew safety. New tables only; nothing existing is changed.
 export const SAFETY_TABLES = [
+  // Which cleaner logins belong to 1099 contractors, and the application each came from.
+  `CREATE TABLE IF NOT EXISTS "ContractorLogin" ("userId" TEXT NOT NULL PRIMARY KEY, "applicationId" TEXT NOT NULL UNIQUE, "firstHash" TEXT NOT NULL, "createdAt" TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS "CrewCheck" ("userId" TEXT NOT NULL PRIMARY KEY, "checkedAt" TEXT NOT NULL, "checkedBy" TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS "VisitSafety" (
   "bookingId" TEXT NOT NULL PRIMARY KEY, "userId" TEXT, "tokenHash" TEXT, "tokenExpires" TEXT,

@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { getPrisma } from "./prisma.js";
-import { crewChecks } from "./safety.js";
+import { crewChecks, contractorLogins } from "./safety.js";
 import { requireAuth, requireRole, requireActiveStaff } from "./middleware.js";
 
 const app = new Hono();
@@ -26,6 +26,7 @@ app.get("/", async (c) => {
   });
 
   const checks = await crewChecks(c.env);
+  const contractors = new Set((await contractorLogins(c.env)).map((l) => l.userId));
   const withRating = cleaners.map((cl) => {
     const count = cl.reviewsReceived.length;
     const avg = count ? cl.reviewsReceived.reduce((sum, r) => sum + r.rating, 0) / count : null;
@@ -37,6 +38,7 @@ app.get("/", async (c) => {
       payTrack: cl.payTrack,
       employmentStatus: cl.employmentStatus,
       checkedAt: checks[cl.id] || null,
+      contractor: contractors.has(cl.id),
       reviewCount: count,
       avgRating: avg,
       flagged: avg !== null && count >= MIN_REVIEWS_TO_FLAG && avg < 4.0,
@@ -57,6 +59,10 @@ app.post("/:id/discipline", requireRole("ADMIN"), async (c) => {
   const cleaner = await prisma.user.findUnique({ where: { id: c.req.param("id") } });
   if (!cleaner || !["STAFF", "ADMIN"].includes(cleaner.role)) {
     return c.json({ error: "Cleaner not found" }, 404);
+  }
+  // Contractors run their own business: their agreement covers quality, not staff discipline.
+  if ((await contractorLogins(c.env)).some((l) => l.userId === cleaner.id)) {
+    return c.json({ error: "Discipline notes are for employees. For a contractor, use the agreement." }, 400);
   }
 
   const user = c.get("user");
