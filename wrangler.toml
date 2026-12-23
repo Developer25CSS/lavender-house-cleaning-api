@@ -19,4 +19,6 @@ HIRING_INBOX = "newhire@lavenderhousecleaning.company"
 BOOKINGS_FROM = "Lavender House Cleaning <info@lavenderhousecleaning.company>"
 BOOKINGS_INBOX = "info@lavenderhousecleaning.company"
 SITE_URL = "https://www.lavenderhousecleaning.company"
-# RESEND_API_KEY is a secret: set it with `npx wrangler secret put RESEND_API_KEY`
+SMTP_HOST = "smtp.ionos.com"
+SMTP_PORT = "465"
+# INFO_MAIL_PASSWORD and NEWHIRE_MAIL_PASSWORD are secrets. The owner adds them in Cloudflare; they never go in this file.

@@ -293,7 +293,7 @@ staff.get("/", async (c) => {
 
 staff.get("/agreement", async (c) => {
   const g = await latestAgreement(c).catch(() => null);
-  return c.json({ version: g ? g.version : 0, body: g ? g.body : "", idCheckReady: !!c.env.STRIPE_IDENTITY_KEY, emailReady: !!c.env.RESEND_API_KEY });
+  return c.json({ version: g ? g.version : 0, body: g ? g.body : "", idCheckReady: !!c.env.STRIPE_IDENTITY_KEY, emailReady: !!c.env.NEWHIRE_MAIL_PASSWORD });
 });
 
 function bodyProblem(body) {

@@ -1,16 +1,16 @@
-// Outgoing email for hiring and new-hire communication.
+// Outgoing email for bookings, hiring and contractors.
 //
-// Sends through Resend (https://resend.com) when the RESEND_API_KEY secret is
-// set on the Worker. Until then every send is skipped and logged, so nothing
-// else in the app breaks while email is being set up.
+// Sends through the two IONOS mailboxes (src/smtp.js). A mailbox whose password
+// is not saved yet skips its emails and logs it, so nothing else breaks.
 //
-// Config (wrangler.toml [vars], secrets via `wrangler secret put`):
-//   RESEND_API_KEY  secret — Resend API key (domain must be verified in Resend)
-//   HIRING_FROM     "Lavender House Cleaning Hiring <newhire@lavenderhousecleaning.company>"
-//   HIRING_INBOX    where new-application alerts go (newhire@...)
-//   SITE_URL        public site, used for links in emails
+// Config (wrangler.toml [vars]; the owner types secrets in Cloudflare herself):
+//   INFO_MAIL_PASSWORD     secret: password of info@    (bookings)
+//   NEWHIRE_MAIL_PASSWORD  secret: password of newhire@ (hiring, contractors)
+//   SMTP_HOST, SMTP_PORT   mail server, encrypted port 465
+//   HIRING_FROM, HIRING_INBOX, BOOKINGS_FROM, BOOKINGS_INBOX, SITE_URL
+import { sendSmtp, parseAddress } from "./smtp.js";
 
-const BRAND = "#995ec9";
+const BRAND = "#8450b0";
 const PHONE_DISPLAY = "442.588.0028";
 const PHONE_TEL = "tel:14425880028";
 
@@ -31,7 +31,8 @@ export function esc(s) {
 }
 
 function firstName(name) {
-  return String(name || "").trim().split(/\s+/)[0] || "there";
+  const n = String(name || "").trim().split(/\s+/)[0].slice(0, 40);
+  return /^[\p{L}\p{M}'\u2019-]+\.?$/u.test(n) ? n : "there";
 }
 
 function trackLabel(payTrack) {
@@ -40,45 +41,64 @@ function trackLabel(payTrack) {
 
 // Simple, mobile-friendly HTML wrapper that renders well in Gmail/Outlook/iOS Mail.
 function layout(title, bodyHtml, footer = "You're receiving this because you applied for a cleaner position.", signoff = "The Lavender House Cleaning Hiring Team") {
-  return `<!DOCTYPE html><html><body style="margin:0;background:#f6f2fa;font-family:Arial,Helvetica,sans-serif;color:#2b2233;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f6f2fa;padding:24px 12px;"><tr><td align="center">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:14px;overflow:hidden;">
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${title}</title></head><body style="margin:0;background:#f5eefb;font-family:Arial,Helvetica,sans-serif;color:#4a4260;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f5eefb;padding:24px 12px;"><tr><td align="center">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border:1px solid #4a4260;">
 <tr><td style="background:${BRAND};padding:20px 24px;color:#fff;font-size:20px;font-weight:bold;">Lavender House Cleaning</td></tr>
 <tr><td style="padding:24px;font-size:16px;line-height:1.55;">
-<h1 style="font-size:22px;margin:0 0 16px;color:#4a2a66;">${title}</h1>
+<h1 style="font-size:22px;margin:0 0 16px;color:#4a4260;">${title}</h1>
 ${bodyHtml}
 <p style="margin:24px 0 0;">Questions? Reply to this email or call/text <a href="${PHONE_TEL}" style="color:${BRAND};font-weight:bold;">${PHONE_DISPLAY}</a>.</p>
 <p style="margin:16px 0 0;">&mdash; ${signoff}</p>
 </td></tr>
-<tr><td style="padding:14px 24px;background:#faf7fd;font-size:12px;color:#6b5c78;">Lavender House Cleaning Inc &middot; ${footer}</td></tr>
+<tr><td style="padding:14px 24px;background:#faf7fd;font-size:14px;color:#5a5272;">Lavender House Cleaning Inc &middot; ${footer}</td></tr>
 </table></td></tr></table></body></html>`;
 }
 
 function button(href, label) {
-  return `<p style="margin:20px 0;"><a href="${esc(href)}" style="display:inline-block;background:${BRAND};color:#fff;text-decoration:none;font-weight:bold;padding:14px 22px;border-radius:10px;">${esc(label)}</a></p>`;
+  return `<p style="margin:20px 0;"><a href="${esc(href)}" style="display:inline-block;background:${BRAND};color:#fff;text-decoration:none;font-weight:bold;padding:14px 22px;">${esc(label)}</a></p>`;
+}
+
+export function mailboxes(env) {
+  const c = cfg(env);
+  return [
+    { id: "bookings", from: c.bookingFrom, pass: env.INFO_MAIL_PASSWORD },
+    { id: "hiring", from: c.from, pass: env.NEWHIRE_MAIL_PASSWORD },
+  ].map((m) => ({ ...m, address: parseAddress(m.from).email, ready: !!m.pass }));
 }
 
 export async function sendEmail(env, { to, subject, html, text, replyTo, from }) {
   const c = cfg(env);
-  if (!env.RESEND_API_KEY) {
-    console.log(`[email skipped: RESEND_API_KEY not set] to=${to} subject=${subject}`);
-    return { sent: false, reason: "not_configured" };
-  }
+  const sender = from || c.from;
   try {
-    const res = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from: from || c.from, to: [to], subject, html, text, reply_to: replyTo || c.inbox }),
-    });
-    if (!res.ok) {
-      console.error(`[email failed] ${res.status} ${await res.text()}`);
-      return { sent: false, reason: `provider_${res.status}` };
+    const box = mailboxes(env).find((m) => m.address === parseAddress(sender).email);
+    if (!box || !box.ready) {
+      console.log(`[email skipped: no password saved for ${box ? box.address : "this sender"}]`);
+      return { sent: false, reason: "not_configured" };
     }
+    await sendSmtp({
+      host: env.SMTP_HOST || "smtp.ionos.com", port: env.SMTP_PORT || 465,
+      user: box.address, pass: box.pass, from: sender, to, replyTo: replyTo || box.address, subject, html, text,
+    });
     return { sent: true };
   } catch (err) {
-    console.error("[email error]", err);
-    return { sent: false, reason: "network" };
+    // No names, addresses or passwords in the log.
+    console.error(`[email failed] ${err && err.reason ? err.message : "network"}`);
+    return { sent: false, reason: (err && err.reason) || "network" };
   }
+}
+
+export function testMessage(m) {
+  return { from: m.from, to: m.address, subject: "Test from your website: this mailbox works",
+    html: layout("This mailbox works", `<p>Your website just sent this through <strong>${esc(m.address)}</strong>. Automatic ${m.id === "hiring" ? "hiring" : "booking"} emails are on.</p>`, "Test sent from your staff dashboard.", "Your website"),
+    text: `Your website just sent this through ${m.address}. Automatic emails are on.` };
+}
+
+// Text a visitor typed that goes into an email to someone else's address:
+// short, and with no web links, so the form can't be used to send bad links.
+function plain(v, max = 90) {
+  const t = String(v == null ? "" : v).replace(/\b(?:https?:\/\/|www\.)\S+/gi, "").replace(/\b[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}(?:\/\S*)?/gi, "").replace(/\s+/g, " ").trim();
+  return t.length > max ? `${t.slice(0, max)}...` : t;
 }
 
 // Run a send in the background so the visitor's request isn't slowed down.
@@ -149,7 +169,7 @@ ${button(link, "Set Up My Account")}
 <li>Watch for a call or text from ${PHONE_DISPLAY} to schedule your orientation and first cleaning.</li>
 <li>Have your ID and work documents ready for your new-hire paperwork.</li>
 </ul>
-<p style="font-size:13px;color:#6b5c78;">If the button doesn't work, copy this link into your browser:<br>${esc(link)}</p>`;
+<p style="font-size:14px;color:#5a5272;">If the button doesn't work, copy this link into your browser:<br>${esc(link)}</p>`;
   return {
     to: a.email,
     subject: "Welcome to Lavender House Cleaning — set up your account",
@@ -175,16 +195,21 @@ export function notSelected(env, a) {
 
 export function bookingReceived(env, b) {
   const c = cfg(env);
-  const rows = [["Service", b.service], ["Home size", b.homeSize], ["Area", b.area], ["Add-ons", b.addons || "None"]];
+  const rows = [["Service", b.service], ["Home size", b.homeSize], ["Area", b.area], ["Extras", b.addons || "None"]].map(([k, v]) => [k, plain(v, 300)]);
+  const pack = /^package/i.test(b.service || "");
+  const phone = plain(b.phone, 25).replace(/[^\d+().\s-]/g, "");
+  const next = pack ? "confirm your dates and your package price" : "confirm your date, time and flat-rate price";
   const body = `<p>Hi ${esc(firstName(b.name))},</p>
 <p>Thank you for choosing Lavender House Cleaning! We've received your cleaning request.</p>
 <table cellpadding="6" style="border-collapse:collapse;font-size:15px;margin:8px 0 12px;">${rows.map(([k, v]) => `<tr><td><strong>${k}</strong></td><td>${esc(v)}</td></tr>`).join("")}</table>
-<p><strong>What happens next:</strong> we'll call or text you at ${esc(b.phone)} to confirm your date, time and flat-rate price. Nothing is charged until you confirm.</p>`;
+<p><strong>What happens next:</strong> we'll call or text you at ${esc(phone)} to ${next}.</p>
+${button(`${c.site}/packet`, "See My Cleaning Packet")}
+<p>Your packet covers how to get ready, our room-by-room checklist and how we work together.</p>`;
   return {
     to: b.email, from: c.bookingFrom, replyTo: c.bookingInbox,
     subject: "We received your cleaning request — Lavender House Cleaning",
     html: layout("Request received", body, "You're receiving this because you requested a cleaning.", "The Lavender House Cleaning Team"),
-    text: `Hi ${firstName(b.name)}, thank you for choosing Lavender House Cleaning! We received your request (${b.service}, ${b.homeSize}, ${b.area}). We'll call or text you at ${b.phone} to confirm your date, time and price. Questions: ${PHONE_DISPLAY}.`,
+    text: `Hi ${firstName(b.name)}, thank you for choosing Lavender House Cleaning! We received your request (${rows.slice(0, 3).map((r) => r[1]).join(", ")}). We'll call or text you at ${phone} to ${next}. How to get ready: ${c.site}/packet Questions: ${PHONE_DISPLAY}.`,
   };
 }
 

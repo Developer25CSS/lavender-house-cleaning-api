@@ -10,6 +10,7 @@ import applicantRoutes from "./applicants.js";
 import cleanerRoutes from "./cleaners.js";
 import reviewRoutes from "./reviews.js";
 import reportRoutes from "./reports.js";
+import staffEmailRoutes from "./staff-email.js";
 import contractorRoutes, { staff as staffContractorRoutes } from "./contractors.js";
 
 const app = new Hono();
@@ -58,6 +59,7 @@ app.route("/api/staff/applicants", applicantRoutes);
 app.route("/api/staff/cleaners", cleanerRoutes);
 app.route("/api/reviews", reviewRoutes);
 app.route("/api/staff/reports", reportRoutes);
+app.route("/api/staff/email", staffEmailRoutes);
 app.route("/api/contractor", contractorRoutes);
 app.route("/api/staff/contractors", staffContractorRoutes);
 
