@@ -43,11 +43,11 @@ async function passwordFingerprint(hash) {
   return Array.from(new Uint8Array(digest)).slice(0, 12).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-export async function signInviteToken(env, userId, passwordHash) {
+export async function signInviteToken(env, userId, passwordHash, lasts = "7d") {
   return new SignJWT({ id: userId, purpose: "invite", pv: await passwordFingerprint(passwordHash) })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
-    .setExpirationTime("7d")
+    .setExpirationTime(lasts)
     .sign(secretKey(env));
 }
 
@@ -130,15 +130,15 @@ app.post("/set-password", passwordLimit, async (c) => {
   try {
     ({ payload } = await jwtVerify(token, secretKey(c.env), JWT_OPTS));
   } catch {
-    return c.json({ error: "This invite link is invalid or has expired" }, 400);
+    return c.json({ error: "This link is invalid or has expired. Please ask us for a new one." }, 400);
   }
-  if (payload.purpose !== "invite" || !payload.pv) return c.json({ error: "This invite link is invalid or has expired" }, 400);
+  if (payload.purpose !== "invite" || !payload.pv) return c.json({ error: "This link is invalid or has expired. Please ask us for a new one." }, 400);
 
   const prisma = getPrisma(c.env);
   const user = await prisma.user.findUnique({ where: { id: payload.id } });
   // A used link no longer matches the (changed) password hash.
   if (!user || payload.pv !== (await passwordFingerprint(user.passwordHash))) {
-    return c.json({ error: "This invite link has already been used or has expired" }, 400);
+    return c.json({ error: "This link has already been used or has expired. Please ask us for a new one." }, 400);
   }
   if (user.employmentStatus === "TERMINATED") return c.json({ error: "Account no longer active" }, 403);
 

@@ -340,7 +340,7 @@ staff.post("/:id/accept-id", async (c) => {
 });
 
 // A contractor's cleaner login. Made only after both sides have signed. The contractor
-// sets their own password; they still get no visits until the owner clears them.
+// sets their own password from a link that works for 2 hours (owner's rule); they still get no visits until the owner clears them.
 async function giveLogin(c, a, email) {
   const sig = await signatureFor(c, a.id);
   if (!sig || !sig.coSignedAt) return { error: "Both sides need to sign the agreement first", code: 409 };
@@ -361,7 +361,7 @@ async function giveLogin(c, a, email) {
       return { error: "Their login is already being made. Reload the page.", code: 409 };
     }
   }
-  const inviteToken = await signInviteToken(c.env, user.id, user.passwordHash);
+  const inviteToken = await signInviteToken(c.env, user.id, user.passwordHash, "2h");
   const mail = await sendEmail(c.env, contractorLogin(c.env, user, inviteToken));
   return { inviteToken, email: user.email, emailSent: mail.sent };
 }
