@@ -129,6 +129,7 @@ export function applicationReceived(env, a) {
     : `<p>Hi ${name},</p>
 <p>Thank you for your interest in cleaning with Lavender House Cleaning. We've received your application.</p>
 <p>Your quiz score didn't meet our requirement this time, so we can't move your application forward right now. Our standards are high because our clients trust us with their homes.</p>
+<p>The quiz is scored by computer. If you'd like a person to look at your result, or something in your application was wrong, reply to this email.</p>
 <p>We appreciate the time you took, and we wish you the very best.</p>`;
   const text = a.quizPassed
     ? `Hi ${firstName(a.name)}, thank you for applying to Lavender House Cleaning! You passed our quiz. Next: we review your application (1-2 business days), then call or text you from ${PHONE_DISPLAY} to set up a short phone interview. Pay track: ${trackLabel(a.payTrack)}.`
@@ -136,7 +137,7 @@ export function applicationReceived(env, a) {
   return { to: a.email, subject, html: layout(a.quizPassed ? "You passed — here's what's next" : "Thank you for applying", body), text };
 }
 
-export function newApplicationAlert(env, a) {
+export function newApplicationAlert(env, a, p) {
   const c = cfg(env);
   const subject = `New applicant: ${a.name} — quiz ${a.quizPassed ? "PASSED" : "failed"}`;
   const body = `<table cellpadding="6" style="border-collapse:collapse;font-size:15px;">
@@ -145,6 +146,7 @@ export function newApplicationAlert(env, a) {
 <tr><td><strong>Phone</strong></td><td><a href="tel:${esc(String(a.phone).replace(/[^\d+]/g, ""))}">${esc(a.phone)}</a></td></tr>
 <tr><td><strong>Pay track</strong></td><td>${esc(trackLabel(a.payTrack))}</td></tr>
 <tr><td><strong>Quiz</strong></td><td>${a.quizPassed ? "Passed" : "Did not pass"} (${a.quizScore}/30)</td></tr>
+${p ? [["Match score", `${p.score}/100. A guide only; you decide.`], ["Areas", p.areas.join(", ")], ["Days", p.days.join(", ")], ["Times", p.times.join(", ")], ["Hours", p.schedule], ["Start", p.start], ["Gets to jobs", p.transport]].map(([k, v]) => `<tr><td><strong>${k}</strong></td><td>${esc(v)}</td></tr>`).join("") : ""}
 </table>
 ${button(`${c.site}/staff/dashboard.html`, "Open Staff Dashboard")}`;
   return {
@@ -182,12 +184,13 @@ export function notSelected(env, a) {
   const body = `<p>Hi ${esc(firstName(a.name))},</p>
 <p>Thank you for applying to clean with Lavender House Cleaning and for the time you put into our application.</p>
 <p>After careful review, we've decided not to move forward with your application at this time. We'll keep your information on file and may reach out if a better match opens up in your area.</p>
+<p>A person made this decision. We also looked at your quiz score and a computer match score based on your quiz, days, start date and how you'd get to jobs. You can reply to ask how they were used, correct anything that is wrong, or have the decision reviewed again.</p>
 <p>We wish you all the best.</p>`;
   return {
     to: a.email,
     subject: "Your Lavender House Cleaning application",
     html: layout("Thank you for applying", body),
-    text: `Hi ${firstName(a.name)}, thank you for applying to Lavender House Cleaning. After careful review we've decided not to move forward at this time. We'll keep your information on file. We wish you all the best.`,
+    text: `Hi ${firstName(a.name)}, thank you for applying to Lavender House Cleaning. After careful review we've decided not to move forward at this time. We'll keep your information on file. A person made this decision, with your quiz and a computer match score as a guide. Reply to ask how they were used, correct anything wrong, or have it reviewed again. We wish you all the best.`,
   };
 }
 
@@ -335,4 +338,46 @@ export function lateAlert(env, v, hours) {
   return { to: c.bookingInbox, from: c.bookingFrom, subject: `Check on ${v.cleaner || "your cleaner"}: no check-out yet`,
     html: layout("No check-out yet", `<p>It has been more than ${hours} hours since check-in. Please call the cleaner to make sure all is well.</p>${visitRows(rows)}${button(`${c.site}/staff/dashboard`, "Open the Visit")}`, "Safety alert from your website.", "Your website"),
     text: `No check-out after ${hours} hours. ${rows.map(([k, v2]) => `${k}: ${v2 || "Not given"}`).join(". ")}` };
+}
+
+// ---------- Questions, replies and reviews ----------
+
+const ASKED = "You're receiving this because you contacted us.";
+export function questionReceived(env, q) {
+  const c = cfg(env);
+  return { to: q.email, from: c.bookingFrom, replyTo: c.bookingInbox, subject: "We received your question - Lavender House Cleaning",
+    html: layout("We received your question", `<p>Hi ${esc(firstName(q.name))},</p><p>Thank you for contacting Lavender House Cleaning. A person will read your question and reply soon.</p>${button(`${c.site}/estimate`, "See My Price")}`, ASKED, TEAM),
+    text: `Hi ${firstName(q.name)}, thank you for contacting Lavender House Cleaning. A person will read your question and reply soon.` };
+}
+export function questionAlert(env, q) {
+  const c = cfg(env), rows = [["Name", q.name], ["Email", q.email], ["Phone", q.phone], ["ZIP", q.zip], ["Question", q.message]];
+  return { to: c.bookingInbox, from: c.bookingFrom, replyTo: q.email, subject: `New question from ${q.name}`,
+    html: layout("New question", visitRows(rows) + button(`${c.site}/staff/dashboard`, "Open My Leads"), "Alert from your website.", "Your website"),
+    text: rows.map(([k, v]) => `${k}: ${v || "Not given"}`).join("\n") };
+}
+export function reviewAlert(env, r) {
+  const c = cfg(env);
+  return { to: c.bookingInbox, from: c.bookingFrom, subject: `New ${r.rating}-star review to read`,
+    html: layout("New review", visitRows([["Name", r.name], ["Stars", String(r.rating)], ["Review", r.body]]) + button(`${c.site}/staff/dashboard`, "Open Reviews"), "Alert from your website.", "Your website"),
+    text: `${r.name}, ${r.rating} stars: ${r.body}` };
+}
+// The words the owner approved, with our own page links made tappable.
+export function ownerReply(env, to, subject, body) {
+  const c = cfg(env), link = new RegExp(`${c.site.replace(/[.]/g, "\\.")}[\\w/#?=&;.-]*[\\w/]`, "g");
+  const html = esc(body).split(/\n{2,}/).map((p) => `<p>${p.replace(/\n/g, "<br>").replace(link, (u) => `<a href="${u}" style="color:${BRAND};font-weight:bold;">${u.replace("https://", "")}</a>`)}</p>`).join("");
+  return { to: to.email, from: c.bookingFrom, replyTo: c.bookingInbox, subject: subject.replace(/\s+/g, " "), html: layout(esc(subject), html, ASKED, TEAM), text: body };
+}
+const usd = (n) => `$${Number(n).toLocaleString("en-US", { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
+// A starting point for the owner to read and change. Never sent on its own.
+export function replyDraft(env, l) {
+  const c = cfg(env), hi = `Hi ${firstName(l.name)},`;
+  if (l.kind === "question") return { subject: "Your question to Lavender House Cleaning", body: `${hi}\n\nThank you for reaching out to Lavender House Cleaning!\n\n[Write your answer here]\n\nYou can see your price in a few minutes here: ${c.site}/estimate` };
+  const far = /coming-soon area/i.test(l.area), near = /nearby area/i.test(l.area), known = ["verified", "in_person"].includes(l.idStatus), pack = /^package/i.test(l.service || "");
+  const parts = [hi, "Thank you for choosing Lavender House Cleaning! " + (far ? "We're coming soon to your area, and we have your details." : near ? "We're growing near you, and we'd love to help." : "Great news, we serve your area.")];
+  if (far) return { subject: "Thank you for contacting Lavender House Cleaning", body: parts.concat("You'll be among the first to hear when we open near you.").join("\n\n") };
+  const has = l.totalPrice != null && l.totalPrice > 0;
+  parts.push(`Here is what you asked for:\n${l.service}, ${l.homeSize}${l.addons ? `\nExtras: ${l.addons}` : ""}\n${has ? (pack ? `Package price: ${usd(l.totalPrice)}` : `Estimate: ${usd(l.totalPrice)}\nDeposit (50%): ${usd(l.totalPrice / 2)}\nDue after the cleaning: ${usd(l.totalPrice - l.totalPrice / 2)}`) : "Your price: [add the price]"}`);
+  parts.push(known ? "Your ID check is done, thank you." : "One step first: please verify your ID with the private link in our first email. We check every client and every cleaner to keep everyone safe. You can also ask for an in-person or video check.");
+  parts.push(`${known ? "Next" : "After that"}, we'll confirm your date and approve the visit. What days and times work best for you?`);
+  return { subject: pack ? "Your cleaning package" : "Your cleaning estimate", body: parts.join("\n\n") };
 }

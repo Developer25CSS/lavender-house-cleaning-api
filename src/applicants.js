@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { getPrisma } from "./prisma.js";
 import { requireAuth, requireRole, requireActiveStaff } from "./middleware.js";
 import { signInviteToken } from "./auth.js";
+import { profiles } from "./hiring.js";
 import { sendEmail, sendLater, welcomeNewHire, notSelected } from "./email.js";
 
 const app = new Hono();
@@ -12,7 +13,8 @@ app.use("*", requireAuth, requireRole("ADMIN"), requireActiveStaff);
 app.get("/", async (c) => {
   const prisma = getPrisma(c.env);
   const applicants = await prisma.applicant.findMany({ orderBy: { createdAt: "desc" } });
-  return c.json(applicants.map((a) => ({ ...a, answers: JSON.parse(a.answers) })));
+  const more = await profiles(c.env);
+  return c.json(applicants.map((a) => ({ ...a, answers: JSON.parse(a.answers), profile: more[a.id] || null })));
 });
 
 app.patch("/:id", async (c) => {

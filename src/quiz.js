@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { getPrisma } from "./prisma.js";
 import { sendEmail, sendLater, applicationReceived, newApplicationAlert } from "./email.js";
+import { readProfile, matchScore, saveProfile } from "./hiring.js";
 import { isEmail, okStr, cleanStr } from "./security.js";
 
 const app = new Hono();
@@ -37,7 +38,7 @@ app.get("/quiz", async (c) => {
 });
 
 app.post("/apply", rateLimit, async (c) => {
-  const { name, email, phone, payTrack, answers, website } = await c.req.json();
+  const { name, email, phone, payTrack, answers, website, profile: rawProfile } = await c.req.json();
 
   // Honeypot: real applicants never fill in this hidden field.
   if (website) return c.json({ error: "Invalid submission" }, 400);
@@ -49,6 +50,9 @@ app.post("/apply", rateLimit, async (c) => {
       !answers.every((a) => Number.isInteger(a) && a >= 0 && a < 20)) {
     return c.json({ error: "Missing or invalid application fields" }, 400);
   }
+
+  const { profile, error } = readProfile(rawProfile);
+  if (error) return c.json({ error }, 400);
 
   const prisma = getPrisma(c.env);
   const existing = await prisma.applicant.findUnique({ where: { email: email.toLowerCase() } });
@@ -80,11 +84,15 @@ app.post("/apply", rateLimit, async (c) => {
     },
   });
 
+  const match = matchScore(quizScore, questions.length, profile);
+  try { await saveProfile(c.env, created.id, profile, match); }
+  catch (e) { console.error("[applicant profile] not saved", e && e.name); }
+
   // Confirmation to the applicant + alert to the hiring inbox, sent in the
   // background so a slow or unconfigured email provider never blocks applying.
   sendLater(c, Promise.all([
     sendEmail(c.env, applicationReceived(c.env, created)),
-    sendEmail(c.env, newApplicationAlert(c.env, created)),
+    sendEmail(c.env, newApplicationAlert(c.env, created, { ...profile, score: match.score })),
   ]));
 
   // Only pass/fail goes back to the client — returning the score turns this
