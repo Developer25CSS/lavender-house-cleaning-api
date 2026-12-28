@@ -12,6 +12,7 @@ import reviewRoutes from "./reviews.js";
 import reportRoutes from "./reports.js";
 import staffEmailRoutes from "./staff-email.js";
 import { client as verifyRoutes, owner as safetyRoutes, crew as crewRoutes, safetySweep } from "./safety.js";
+import { signoff as signoffRoutes, photoSweep, PHOTO_BODY_LIMIT } from "./visit-photos.js";
 import { questions as questionRoutes, staff as leadRoutes, brief as briefRoutes } from "./leads.js";
 import { pub as clientReviewRoutes, staff as staffReviewRoutes } from "./client-reviews.js";
 import contactRoutes from "./contact-check.js";
@@ -41,10 +42,10 @@ app.use("*", secureHeaders({
 }));
 
 // Reject oversized request bodies (protects against memory/abuse attacks).
-app.use("/api/*", bodyLimit({
-  maxSize: 100 * 1024,
-  onError: (c) => c.json({ error: "Request too large" }, 413),
-}));
+// Only a cleaner's room photo may be bigger.
+const tooBig = (c) => c.json({ error: "Request too large" }, 413);
+const smallBody = bodyLimit({ maxSize: 100 * 1024, onError: tooBig }), photoBody = bodyLimit({ maxSize: PHOTO_BODY_LIMIT, onError: tooBig });
+app.use("/api/*", (c, next) => (/^\/api\/(crew\/[^/]+\/photos|staff\/safety\/photo-test)$/.test(c.req.path) ? photoBody : smallBody)(c, next));
 
 // Refuse to run with a missing or weak signing secret.
 app.use("/api/*", async (c, next) => {
@@ -73,6 +74,7 @@ app.route("/api/staff/client-reviews", staffReviewRoutes);
 app.route("/api/verify", verifyRoutes);
 app.route("/api/staff/safety", safetyRoutes);
 app.route("/api/crew", crewRoutes);
+app.route("/api/signoff", signoffRoutes);
 app.route("/api/contractor", contractorRoutes);
 app.route("/api/staff/contractors", staffContractorRoutes);
 
@@ -85,6 +87,6 @@ app.onError((err, c) => {
 
 export default {
   fetch: app.fetch,
-  // Every 10 minutes: missed check-outs, and erasing old ID checks at Stripe.
-  scheduled(event, env, ctx) { ctx.waitUntil(safetySweep(env).catch((e) => console.error("[safety sweep]", e && e.message))); },
+  // Every 10 minutes: missed check-outs, erasing old ID checks at Stripe, photo reminders and old photos.
+  scheduled(event, env, ctx) { ctx.waitUntil(safetySweep(env).catch((e) => console.error("[safety sweep]", e && e.message))); ctx.waitUntil(photoSweep(env).catch((e) => console.error("[photo sweep]", e && e.message))); },
 };

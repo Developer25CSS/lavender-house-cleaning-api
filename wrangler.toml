@@ -12,6 +12,10 @@ binding = "DB"
 database_name = "lavender-house-cleaning-db"
 database_id = "5abe58c4-881b-428a-9fdf-ef6766aa0e8d"
 
+# Looks at after photos (src/photo-check.js). Free up to a daily limit, then pennies.
+[ai]
+binding = "AI"
+
 [vars]
 CORS_ORIGIN = "https://www.lavenderhousecleaning.company,https://lavenderhousecleaning.company"
 HIRING_FROM = "Lavender House Cleaning Hiring <newhire@lavenderhousecleaning.company>"

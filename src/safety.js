@@ -11,6 +11,7 @@ import { rateLimit } from "./security.js";
 import { stripe, stripeProblem, identityStatus, sha256, newToken, namesMatch } from "./identity.js";
 import { phoneLookupStatus } from "./contact-check.js";
 import { SAFETY_TABLES } from "./safety-schema.js";
+import { crewPhotoRoutes, ownerPhotoRoutes, photoTest, mayLeave, reviewStates } from "./visit-photos.js";
 import { sendEmail, sendLater, idCheckAlert, idCheckLink, helpAlert, lateAlert } from "./email.js";
 
 const LINK_DAYS = 14, ID_GOOD_DAYS = 365, ERASE_AFTER_DAYS = 90, MAX_CODE_TRIES = 5;
@@ -73,11 +74,12 @@ export async function giveCodes(env, id) {
 // code: the client has to say it at the door.
 export async function safetyMap(env, forCrew) {
   await tables(env);
-  const out = {};
+  const out = {}, reviews = await reviewStates(env);
   for (const s of await all(env, `SELECT * FROM "VisitSafety"`)) {
     out[s.bookingId] = forCrew
       ? { crewCode: s.crewCode, checkInAt: s.checkInAt, checkOutAt: s.checkOutAt, helpAt: s.helpDoneAt ? null : s.helpAt, locked: s.codeTries >= MAX_CODE_TRIES }
       : { idStatus: s.idStatus, idName: s.idName, idCheckedAt: s.idCheckedAt, clientCode: s.clientCode, crewCode: s.crewCode, checkInAt: s.checkInAt, checkOutAt: s.checkOutAt, lateAlertAt: s.lateAlertAt, helpAt: s.helpDoneAt ? null : s.helpAt, locked: s.codeTries >= MAX_CODE_TRIES };
+    out[s.bookingId].review = reviews[s.bookingId] || null;
   }
   return out;
 }
@@ -179,6 +181,7 @@ owner.post("/crew/:userId", async (c) => {
   await run(c.env, `INSERT INTO "CrewCheck" (userId, checkedAt, checkedBy) VALUES (?,?,?) ON CONFLICT(userId) DO UPDATE SET checkedAt = excluded.checkedAt, checkedBy = excluded.checkedBy`, id, now(), c.get("user").id);
   return c.json({ ok: true });
 });
+owner.post("/photo-test", photoTest);
 owner.use("/:id/*", async (c, next) => {
   const s = await safetyFor(c.env, c.req.param("id"));
   const b = await one(c.env, `SELECT id, userId, name, email, service, status FROM "Booking" WHERE id = ?`, c.req.param("id"));
@@ -211,6 +214,7 @@ owner.post("/:id/link", async (c) => {
 });
 owner.post("/:id/unlock", async (c) => { await run(c.env, `UPDATE "VisitSafety" SET codeTries = 0 WHERE bookingId = ?`, c.get("b").id); return c.json({ ok: true }); });
 owner.post("/:id/help-done", async (c) => { await run(c.env, `UPDATE "VisitSafety" SET helpDoneAt = ? WHERE bookingId = ?`, now(), c.get("b").id); return c.json({ ok: true }); });
+ownerPhotoRoutes(owner);
 
 // ---------- Crew, for their own approved visits only ----------
 export const crew = new Hono();
@@ -238,6 +242,8 @@ crew.post("/:id/check-out", async (c) => {
   const s = c.get("s"), at = now();
   if (!s.checkInAt) return c.json({ error: "You have not checked in yet" }, 409);
   if (s.checkOutAt) return c.json({ checkOutAt: s.checkOutAt });
+  // The client approves the room photos first. Someone who asked for help can always leave.
+  if (!(s.helpAt && !s.helpDoneAt) && !(await mayLeave(c.env, s.bookingId))) return c.json({ error: "The client has not approved the photos yet. If you feel unsafe, leave now and alert the office." }, 409);
   await run(c.env, `UPDATE "VisitSafety" SET checkOutAt = ? WHERE bookingId = ?`, at, s.bookingId);
   return c.json({ checkOutAt: at });
 });
@@ -247,6 +253,7 @@ crew.post("/:id/help", async (c) => {
   const mail = await sendEmail(c.env, helpAlert(c.env, s, c.get("user")));
   return c.json({ helpAt: at, emailed: mail.sent });
 });
+crewPhotoRoutes(crew);
 
 // ---------- Every 10 minutes ----------
 export async function safetySweep(env) {

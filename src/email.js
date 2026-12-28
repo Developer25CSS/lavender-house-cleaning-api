@@ -305,10 +305,39 @@ export function bookingApproved(env, b, s) {
 <tr><td>Your cleaner will say</td><td style="font-size:24px;font-weight:bold;letter-spacing:3px;">${esc(s.crewCode)}</td></tr>
 <tr><td>You answer with</td><td style="font-size:24px;font-weight:bold;letter-spacing:3px;">${esc(s.clientCode)}</td></tr></table>
 <p>Wait to hear your cleaner's code before you open the door or share yours. If it doesn't match, keep the door closed and call us.</p>
-<p>Please don't forward this email or share your codes with anyone else.</p>`;
+<p>Please don't forward this email or share your codes with anyone else.</p>
+<p><strong>Keep your phone close on cleaning day.</strong> When we finish, we email you before and after photos of each room. You have 15 minutes to approve them or ask for a fix while your cleaner is still there. We don't come back after the visit, so please answer right away.</p>`;
   return { to: b.email, from: c.bookingFrom, replyTo: c.bookingInbox, subject: "Your cleaning is approved: your door codes",
     html: layout("Your visit is approved", body, CLIENT_FOOT, TEAM),
-    text: `Hi ${firstName(b.name)}, your visit is approved. At the door your cleaner will say ${s.crewCode}. You answer with ${s.clientCode}. If the cleaner's code doesn't match, keep the door closed and call ${PHONE_DISPLAY}.` };
+    text: `Hi ${firstName(b.name)}, your visit is approved. At the door your cleaner will say ${s.crewCode}. You answer with ${s.clientCode}. If the cleaner's code doesn't match, keep the door closed and call ${PHONE_DISPLAY}. Keep your phone close on cleaning day: when we finish, we email you before and after photos, and you have 15 minutes to approve them or ask for a fix.` };
+}
+
+// ---------- Room photos and client sign-off (src/visit-photos.js) ----------
+export function photosReady(env, b, token, { reminder, minutes, second }) {
+  const c = cfg(env), link = `${c.site}/signoff#${token}`, who = plain(b.cleaner, 40).split(" ")[0] || "Your cleaner";
+  const rows = [["Service", b.service], ["Home size", b.homeSize], ["Extras", b.addons || "None"]].map(([k, v]) => [k, plain(v, 300)]);
+  const body = `<p>Hi ${esc(firstName(b.name))},</p>
+<p>${second ? `${esc(who)} made your fix and took new photos.` : `${esc(who)} finished your cleaning.`} Please look at the before and after photos, then approve them or tell us what to fix.</p>
+<p><strong>${esc(who)} is waiting at your home. Please answer in the next ${minutes} minutes.</strong></p>
+${button(link, "See My Photos")}
+${visitRows(rows)}
+<p>Fixes are made during this visit only, while your cleaner is there. If we don't hear from you in time, the visit closes and the photos become the record of the finished job.</p>
+<p>This private link is only for you, so please don't forward it.</p>`;
+  const subject = reminder ? `Reminder: ${minutes} minutes left to check your cleaning photos` : second ? "Your fix is done: please check the new photos" : "Your cleaning is done: please check your photos now";
+  return { to: b.email, from: c.bookingFrom, replyTo: c.bookingInbox, subject,
+    html: layout(reminder ? "Your cleaner is waiting" : "Your photos are ready", body, CLIENT_FOOT, TEAM),
+    text: `Hi ${firstName(b.name)}, your cleaner is waiting. Please look at your photos in the next ${minutes} minutes, then approve them or ask for a fix (private link): ${link} If we don't hear from you in time, the photos become the record of the finished job.` };
+}
+const PHOTO_NEWS = {
+  no_answer: ["No answer on the photos", "did not answer in time. The photos are saved as the record, and your cleaner is free to go."],
+  open_issue: ["A visit closed with an open issue", "was still not happy after the fix. The visit is closed and your cleaner is free to go. Please call the client."],
+};
+export function photoAlert(env, b, what, note) {
+  const c = cfg(env), [title, words] = PHOTO_NEWS[what], rows = [["Client", b.name], ["Client's phone", b.phone], ["Cleaner", b.cleaner], ["Area", b.area]];
+  if (note && what !== "no_answer") rows.push(["What they said", note]);
+  return { to: c.bookingInbox, from: c.bookingFrom, replyTo: b.email, subject: `${title}: ${b.name}`,
+    html: layout(title, `<p><strong>${esc(b.name)}</strong> ${words}</p>${visitRows(rows)}${button(`${c.site}/staff/dashboard`, "Open Staff Dashboard")}`, "Visit alert from your website.", "Your website"),
+    text: `${b.name} ${words} ${rows.map(([k, v]) => `${k}: ${v || "Not given"}`).join(". ")}` };
 }
 
 export function idCheckLink(env, b, token) {

@@ -9,6 +9,14 @@ export const SAFETY_TABLES = [
   "stripeSessionId" TEXT, "redactedAt" TEXT, "clientCode" TEXT, "crewCode" TEXT, "codeTries" INTEGER NOT NULL DEFAULT 0,
   "checkInAt" TEXT, "checkOutAt" TEXT, "lateAlertAt" TEXT, "helpAt" TEXT, "helpDoneAt" TEXT, "createdAt" TEXT NOT NULL
 )`,
+  // Room photos and client sign-off (src/visit-photos.js).
+  `CREATE TABLE IF NOT EXISTS "VisitReview" (
+  "bookingId" TEXT NOT NULL PRIMARY KEY, "state" TEXT NOT NULL, "seed" TEXT NOT NULL, "tokenHash" TEXT, "tokenExpires" TEXT,
+  "sentAt" TEXT, "remindedAt" TEXT, "note" TEXT, "fixes" INTEGER NOT NULL DEFAULT 0, "fixAt" TEXT, "closedAt" TEXT, "createdAt" TEXT NOT NULL
+)`,
+  `CREATE TABLE IF NOT EXISTS "VisitPhoto" ("id" TEXT NOT NULL PRIMARY KEY, "bookingId" TEXT NOT NULL, "room" TEXT NOT NULL, "kind" TEXT NOT NULL, "data" TEXT NOT NULL, "takenAt" TEXT NOT NULL, "takenBy" TEXT NOT NULL, "checkOk" INTEGER, "checkNote" TEXT)`,
+  `CREATE INDEX IF NOT EXISTS "VisitPhoto_booking_idx" ON "VisitPhoto"("bookingId", "takenAt")`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "VisitReview_token_idx" ON "VisitReview"("tokenHash")`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "VisitSafety_token_idx" ON "VisitSafety"("tokenHash")`,
   `CREATE INDEX IF NOT EXISTS "VisitSafety_user_idx" ON "VisitSafety"("userId")`,
 ];
