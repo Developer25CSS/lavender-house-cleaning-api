@@ -51,7 +51,7 @@ ${bodyHtml}
 <p style="margin:24px 0 0;">Questions? Reply to this email or call/text <a href="${PHONE_TEL}" style="color:${BRAND};font-weight:bold;">${PHONE_DISPLAY}</a>.</p>
 <p style="margin:16px 0 0;">&mdash; ${signoff}</p>
 </td></tr>
-<tr><td style="padding:14px 24px;background:#faf7fd;font-size:14px;color:#5a5272;">Lavender House Cleaning Inc &middot; ${footer}</td></tr>
+<tr><td style="padding:14px 24px;background:#faf7fd;font-size:14px;color:#5a5272;">Lavender House Cleaning LLC &middot; ${footer}</td></tr>
 </table></td></tr></table></body></html>`;
 }
 
@@ -260,7 +260,7 @@ ${button(link, "Open My Private Link")}
 }
 
 function signedText(s) {
-  return `${s.docText}\n\nSIGNED ELECTRONICALLY\n${s.partyType === "company" ? `Contractor: ${s.business}\nBy: ${s.signerName}, ${s.signerTitle}` : `Contractor: ${s.signerName}${s.business && s.business !== s.signerName ? `, doing business as ${s.business}` : ""}`}\nInitials on the Colorado notice: ${s.initials}\nSigned (UTC): ${s.signedAt}\n\nFor Lavender House Cleaning Inc: ${s.coName}, ${s.coTitle}\nSigned (UTC): ${s.coSignedAt}\n\nAgreement version: ${s.version}\nDocument fingerprint (SHA-256): ${s.docHash}`;
+  return `${s.docText}\n\nSIGNED ELECTRONICALLY\n${s.partyType === "company" ? `Contractor: ${s.business}\nBy: ${s.signerName}, ${s.signerTitle}` : `Contractor: ${s.signerName}${s.business && s.business !== s.signerName ? `, doing business as ${s.business}` : ""}`}\nInitials on the Colorado notice: ${s.initials}\nSigned (UTC): ${s.signedAt}\n\nFor Lavender House Cleaning LLC: ${s.coName}, ${s.coTitle}\nSigned (UTC): ${s.coSignedAt}\n\nAgreement version: ${s.version}\nDocument fingerprint (SHA-256): ${s.docHash}`;
 }
 
 export function contractorComplete(env, a, s) {
