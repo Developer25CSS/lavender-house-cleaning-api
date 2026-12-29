@@ -21,7 +21,7 @@ Read this first every session. Add a rule here whenever the owner corrects the s
 
 ## Clients of this API
 - Website repo `lavender-house-cleaning` (sends `notes` with estimate, slot and waitlist details; `area` may end with "(nearby area)" or "(coming-soon area)").
-- Planned iOS/Android app (needs bearer-token auth in addition to the cookie).
+- Planned iPhone app, Apple App Store only, no Google Play (owner, Dec 29, 2026) (needs bearer-token auth in addition to the cookie).
 
 ## Business rules
 - Company name is always "Lavender House Cleaning".
